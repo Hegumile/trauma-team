@@ -1,0 +1,162 @@
+/* Cyberpunk RED – Combat Automation */
+.cca-card {
+  --cca-red: #c8102e;
+  --cca-cyan: #18d6e6;
+  --cca-dark: #14161a;
+  border: 1px solid #333;
+  border-left: 4px solid #777;
+  background: linear-gradient(135deg, #1b1d22 0%, #23262d 100%);
+  color: #e8e8e8;
+  padding: 6px 8px;
+  border-radius: 3px;
+  font-size: 13px;
+}
+.cca-card.cca-hit { border-left-color: var(--cca-red); }
+.cca-card.cca-miss { border-left-color: var(--cca-cyan); }
+.cca-card.cca-crit { border-left-color: #ff3b3b; }
+.cca-card.cca-pending { border-left-color: #f0b400; }
+.cca-card.cca-danger { border-left-color: #ff3b3b; background: #2a1416; }
+
+.cca-title {
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 4px;
+}
+.cca-duel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: bold;
+}
+.cca-duel img {
+  width: 32px;
+  height: 32px;
+  border: 1px solid #555;
+  border-radius: 3px;
+  object-fit: cover;
+}
+.cca-duel span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cca-duel span:last-of-type { text-align: right; }
+.cca-duel i { color: var(--cca-red); }
+.cca-weapon { margin: 4px 0; font-style: italic; color: #bbb; text-align: center; }
+.cca-vs {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 10px;
+  margin: 4px 0;
+}
+.cca-atk, .cca-def { font-size: 22px; font-weight: bold; }
+.cca-atk { color: #ff6b6b; }
+.cca-def { color: var(--cca-cyan); }
+.cca-vs-sep { color: #888; text-transform: uppercase; font-size: 11px; }
+.cca-defense-label { text-align: center; color: #bbb; font-size: 12px; }
+.cca-outcome {
+  text-align: center;
+  font-size: 16px;
+  font-weight: bold;
+  letter-spacing: 0.1em;
+  margin: 4px 0;
+}
+.cca-hit .cca-outcome { color: #ff4d4d; }
+.cca-miss .cca-outcome { color: var(--cca-cyan); }
+.cca-notes { font-size: 11px; color: #aaa; text-align: center; }
+.cca-btn {
+  width: 100%;
+  margin-top: 6px;
+  background: var(--cca-red);
+  color: #fff;
+  border: none;
+  border-radius: 2px;
+  line-height: 26px;
+  cursor: pointer;
+}
+.cca-btn:hover { filter: brightness(1.2); }
+.cca-btn:disabled { opacity: 0.5; cursor: progress; }
+.cca-crit-body { display: flex; gap: 8px; align-items: center; }
+.cca-crit-body img { width: 40px; height: 40px; border: none; }
+.cca-crit-name { color: #ff6b6b; font-weight: bold; }
+.cca-crit-desc { margin-top: 4px; font-size: 12px; }
+.cca-note i { margin-right: 4px; }
+
+/* Dialogs */
+.cca-target-picker .cca-target-list {
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cca-target-row {
+  display: grid;
+  grid-template-columns: 20px 32px 1fr 70px 80px;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border-left: 3px solid #888;
+  cursor: pointer;
+}
+.cca-target-row:hover { background: rgba(200, 16, 46, 0.15); }
+.cca-target-row img { width: 30px; height: 30px; border: none; object-fit: cover; }
+.cca-target-row.cca-hostile { border-left-color: #c8102e; }
+.cca-target-row.cca-friendly { border-left-color: #2fbf4a; }
+.cca-target-row.cca-neutral { border-left-color: #e0c000; }
+.cca-target-row.cca-secret { border-left-color: #8a2be2; }
+.cca-target-dist, .cca-target-dv { text-align: right; font-size: 12px; }
+.cca-target-dv { font-weight: bold; }
+.cca-defense-form fieldset { display: flex; flex-direction: column; gap: 4px; }
+.cca-defense-form .cca-radio { display: flex; align-items: center; gap: 6px; }
+.cca-defense-form .cca-disabled { opacity: 0.45; }
+.cca-defense-form .cca-small-input { width: 60px; display: inline-block; }
+.cca-defense-form .cca-row { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; align-items: center; }
+.cca-defense-attack { margin: 6px 0; }
+.cca-defense-attack .cca-big { font-size: 20px; font-weight: bold; color: #c8102e; }
+
+/* Explosives */
+.cca-victims { display: flex; flex-direction: column; gap: 3px; max-height: 360px; overflow-y: auto; }
+.cca-victim-row { display: grid; grid-template-columns: 32px 1fr 56px 170px; gap: 6px; align-items: center; }
+.cca-victim-row img { width: 30px; height: 30px; border: none; object-fit: cover; }
+.cca-victim-list { margin: 4px 0; padding-left: 16px; }
+.cca-victim-list li { margin: 1px 0; }
+.cca-hurt { color: #ff6b6b; font-weight: bold; }
+.cca-safe { color: #18d6e6; }
+
+.cca-range-preview {
+  position: fixed;
+  z-index: 99;
+  pointer-events: none;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 7px 10px;
+  border: 1px solid #6c7788;
+  border-radius: 6px;
+  background: #171b24;
+  color: #f3f5f8;
+  box-shadow: 0 3px 12px #0009;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.cca-range-preview-distance {
+  margin-bottom: 4px;
+  color: #bbc7d7;
+  font-variant-numeric: tabular-nums;
+}
+
+.cca-range-preview-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+}
+
+.cca-range-preview-row span {
+  overflow-wrap: anywhere;
+}
+
+.cca-range-preview-row strong {
+  color: #7ee8f5;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,181 @@
+const ID = "trauma-team";
+const shotPath = "systems/trauma-team/solo/assets/long-gun-shot-fx.wav";
+const shotOnset = 0.036;
+export const audioSettings = {
+  menuTrack: ["Musique des menus", "Chemin relatif à Data vers ta piste d’ambiance."],
+  combatTrack: ["Musique d’exploration", "Chemin relatif à Data vers ta piste de combat."],
+  clickSound: ["Son des boutons", "Chemin relatif à Data vers ton clic d’interface."],
+  footstepSound: ["Son des pas", "Chemin relatif à Data vers ton bruit de pas."]
+};
+const tracks = {
+  menuTrack: { interval: 0.36, notes: [38,0,45,0,48,0,43,0,36,0,43,0,46,0,41,0,41,0,48,0,53,0,46,0,34,0,41,0,48,0,43,0,38,0,45,0,50,0,48,0,33,0,40,0,45,0,43,0,36,0,43,0,48,0,46,0,34,0,41,0,46,0,43,0], beat: false },
+  combatTrack: { interval: 0.16, notes: [38,38,0,38,45,0,38,36,38,0,41,38,34,0,41,0,38,0,38,38,46,0,45,43,34,34,0,41,33,0,36,0,38,38,0,38,45,0,38,36,41,0,41,48,36,0,46,0,39,39,0,39,46,0,44,41,38,0,38,41,34,0,36,0], beat: true }
+};
+
+export class SoloAudio {
+  constructor() {
+    this.muted = game.settings.get(ID, "muted");
+    this.shortSounds = new Set();
+  }
+
+  activate() {
+    if (this.muted || !window.AudioContext) return;
+    if (!this.context) {
+      this.context = new AudioContext();
+      this.music = this.context.createGain();
+      this.music.gain.value = 0.21;
+      this.music.connect(this.context.destination);
+      this.noise = this.context.createBuffer(1, Math.floor(this.context.sampleRate * 0.2), this.context.sampleRate);
+      const samples = this.noise.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+      const context = this.context;
+      void fetch(foundry.utils.getRoute(shotPath)).then(response => {
+        if (!response.ok) throw new Error("Son de tir indisponible");
+        return response.arrayBuffer();
+      }).then(data => context.decodeAudioData(data)).then(buffer => { this.shotSample = buffer; }).catch(() => {});
+    }
+    void this.context.resume().catch(() => {});
+  }
+
+  path(key) {
+    const path = game.settings.get(ID, key).trim();
+    return /^(?!\/|\w+:)(?!.*(?:\.\.|[?#\\]))[\p{L}\p{N} _%().,'’/+\-]+\.(?:mp3|wav|ogg|m4a|opus|flac|webm)$/iu.test(path)
+      ? foundry.utils.getRoute(encodeURI(decodePath(path))) : "";
+  }
+
+  tone(time, duration, freq, end, volume, type, output = this.context.destination) {
+    const source = this.context.createOscillator(), envelope = this.context.createGain();
+    source.type = type;
+    source.frequency.setValueAtTime(freq, time);
+    source.frequency.exponentialRampToValueAtTime(end, time + duration);
+    envelope.gain.setValueAtTime(volume, time);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+    source.connect(envelope).connect(output);
+    source.start(time); source.stop(time + duration);
+  }
+
+  texture(time, duration, frequency, volume, output = this.context.destination) {
+    const source = this.context.createBufferSource(), filter = this.context.createBiquadFilter(), envelope = this.context.createGain();
+    source.buffer = this.noise;
+    filter.type = "bandpass";
+    filter.frequency.value = frequency;
+    envelope.gain.setValueAtTime(volume, time);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+    source.connect(filter).connect(envelope).connect(output);
+    source.start(time); source.stop(time + duration);
+  }
+
+  effect(key) {
+    if (this.muted) return;
+    const fallback = () => {
+      if (!this.context || this.context.state !== "running" || this.muted) return;
+      const t = this.context.currentTime;
+      if (key === "clickSound") {
+        this.tone(t, 0.045, 760, 510, 0.048, "triangle");
+        this.texture(t, 0.035, 2100, 0.11);
+      } else {
+        this.tone(t, 0.09, 105, 47, 0.073, "sine");
+        this.texture(t, 0.105, 350 + Math.random() * 290, 0.24);
+      }
+    };
+    const path = this.path(key);
+    if (!path) return fallback();
+    const media = new Audio(path);
+    media.volume = key === "clickSound" ? 0.27 : 0.35;
+    this.shortSounds.add(media);
+    media.addEventListener("ended", () => this.shortSounds.delete(media), { once: true });
+    void media.play().catch(() => { this.shortSounds.delete(media); fallback(); });
+  }
+
+  gunshot(burst) {
+    if (this.muted || this.context?.state !== "running") return;
+    const time = this.context.currentTime;
+    if (this.shotSample) {
+      const source = this.context.createBufferSource(), gain = this.context.createGain();
+      const duration = Math.min(burst ? 0.28 : 1.15, this.shotSample.duration - shotOnset);
+      source.buffer = this.shotSample;
+      gain.gain.setValueAtTime(burst ? 0.35 : 0.52, time);
+      gain.gain.setTargetAtTime(0.001, time + duration * 0.62, duration * 0.08);
+      source.connect(gain).connect(this.context.destination);
+      source.start(time, shotOnset, duration);
+      return;
+    }
+    this.texture(time, 0.055, 2600, 0.32);
+    this.texture(time, 0.105, 740, 0.34);
+    this.tone(time, 0.082, 120, 45, 0.17, "sine");
+  }
+
+  stage(stage) {
+    this.active = stage;
+    const key = ["flight","tactical"].includes(stage) ? "combatTrack" : "menuTrack";
+    if (this.muted || this.current === key) return;
+    this.stopTrack();
+    this.current = key;
+    const path = this.path(key);
+    if (!path) return this.loop(key);
+    const media = new Audio(path);
+    this.media = media;
+    media.loop = true;
+    media.volume = 0.21;
+    const fallback = () => { if (this.media === media) { this.media = null; this.loop(key); } };
+    media.addEventListener("error", fallback, { once: true });
+    void media.play().catch(fallback);
+  }
+
+  loop(key) {
+    if (!this.context || this.muted || this.timer) return;
+    const track = tracks[key];
+    let index = 0, next = this.context.currentTime + 0.02;
+    this.timer = window.setInterval(() => {
+      if (this.context.state !== "running") return;
+      next = Math.max(next, this.context.currentTime);
+      while (next < this.context.currentTime + 0.14) {
+        const note = track.notes[index % track.notes.length];
+        if (note) {
+          const freq = 440 * 2 ** ((note - 69) / 12);
+          this.tone(next, track.interval * 1.7, freq, freq * 0.994, 0.14, "triangle", this.music);
+          if (!track.beat) this.tone(next, track.interval * 3, freq * 2, freq * 2, 0.042, "sine", this.music);
+        }
+        if (track.beat && index % 4 === 0) this.tone(next, 0.15, 105, 42, 0.45, "sine", this.music);
+        if (track.beat && index % 2 === 0) this.texture(next, 0.06, index % 4 === 0 ? 530 : 2300, 0.11, this.music);
+        if (track.beat && index % 8 === 4) this.texture(next, 0.13, 1400, 0.3, this.music);
+        next += track.interval;
+        index++;
+      }
+    }, 75);
+  }
+
+  stopTrack() {
+    window.clearInterval(this.timer);
+    this.timer = null;
+    this.media?.pause();
+    this.media = null;
+    this.current = null;
+  }
+
+  toggle() {
+    this.muted = !this.muted;
+    void game.settings.set(ID, "muted", this.muted).catch(console.warn);
+    if (this.muted) this.stop();
+    else { this.activate(); this.stage(this.active); }
+  }
+
+  stop() {
+    this.stopTrack();
+    for (const media of this.shortSounds) media.pause();
+    this.shortSounds.clear();
+    if (this.context && this.context.state !== "closed") void this.context.suspend().catch(() => {});
+  }
+
+  close() {
+    this.stop();
+    if (this.context && this.context.state !== "closed") void this.context.close().catch(() => {});
+  }
+}
+
+function decodePath(path) {
+  try { return decodeURI(path); }
+  catch { return path; }
+}
+
+

@@ -1,0 +1,231 @@
+{
+  "CCA": {
+    "cardAlias": "Automatisation du combat",
+    "rangePreview": {
+      "distance": "{distance} {units}",
+      "dv": "SD {dv}",
+      "outOfRange": "Hors de portée",
+      "unavailable": "SD indisponible"
+    },
+    "attackType": {
+      "attack": "Attaque",
+      "aimed": "Tir visé",
+      "autofire": "Tir automatique",
+      "suppressive": "Tir de suppression"
+    },
+    "location": {
+      "body": "Corps",
+      "head": "Tête",
+      "heldItem": "Objet tenu",
+      "leg": "Jambe"
+    },
+    "target": {
+      "title": "Désigner la cible",
+      "pickOne": "Choisissez la cible de <b>{weapon}</b> :",
+      "pickMany": "Choisissez les cibles de <b>{weapon}</b> (zone) :",
+      "attack": "Attaquer",
+      "onMap": "Cibler sur la carte",
+      "noTarget": "Sans cible",
+      "noneOnScene": "Aucun jeton disponible sur la scène.",
+      "noneSelected": "Aucune cible sélectionnée : attaque annulée.",
+      "outOfRange": "Hors portée",
+      "mapHint": "Ciblez un jeton sur la carte (survol + touche T, ou double clic droit). Échap pour annuler."
+    },
+    "defense": {
+      "title": "Défense de {name}",
+      "attacks": "attaque",
+      "ranged": "distance",
+      "melee": "mêlée",
+      "attackRoll": "Jet d'attaque :",
+      "die": "dé",
+      "critSuccess": "Réussite critique !",
+      "critFail": "Échec critique !",
+      "distance": "Distance",
+      "meleeOutOfReach": "Cible hors d'allonge de mêlée",
+      "choose": "Moyen de défense",
+      "optDv": "DV de portée : <b>{dv}</b> <small>({table})</small>",
+      "optDvOutOfRange": "Hors de portée (portée max {max} m) — raté",
+      "optDvUnavailable": "DV de portée indisponible (pas de table ou de distance)",
+      "optDodge": "Esquive : DEX {dex} + Évasion {evasion} + 1d10",
+      "dodgeNeedsRef": "REF 8+ requis, REF actuel {ref}",
+      "optParry": "Parer : DEX {dex} + compétence de l'arme + 1d10, avec",
+      "parryNone": "Parer : aucune arme de mêlée équipée",
+      "resParry": "Parade ({weapon}) : {total}",
+      "extraD10": "Dé de défense supplémentaire (+1d10)",
+      "extraD10Res": "+ 1d10 ({die}) = {total}",
+      "optManual": "DV manuel :",
+      "optAutoHit": "Aucune défense (touché automatiquement)",
+      "optAutoMiss": "Raté automatiquement (couvert, impossible…)",
+      "modifier": "Modificateur de défense",
+      "openRollDialog": "Ouvrir la fenêtre de jet (chance, modificateurs)",
+      "validate": "Valider la défense",
+      "waiting": "En attente de la défense de {name} (MJ)…",
+      "timeout": "Pas de réponse pour la défense de {name} : résolution automatique.",
+      "resDv": "DV de portée {dv} ({table})",
+      "resDodge": "Esquive : {total}",
+      "resManual": "DV fixé par le MJ : {dv}",
+      "resAutoHit": "Aucune défense",
+      "resNoDefense": "Pas de défense",
+      "resAutoMiss": "Raté (décision du MJ)",
+      "resOutOfRange": "Hors de portée"
+    },
+    "result": {
+      "attack": "Jet d'attaque",
+      "defense": "Défense",
+      "hit": "TOUCHÉ",
+      "hitBy": "TOUCHÉ (+{margin})",
+      "miss": "RATÉ",
+      "autofireMult": "Multiplicateur de tir automatique : x{mult} (plafonné par l'arme)",
+      "rollDamage": "Lancer les dégâts"
+    },
+    "suppressive": {
+      "check": "Jet de VOL + Concentration + 1d10 contre le jet de tir automatique",
+      "success": "{target} garde son sang-froid.",
+      "failure": "{target} doit utiliser sa prochaine action de mouvement pour se mettre à couvert.",
+      "immune": "Non affecté",
+      "cancelled": "Jet annulé"
+    },
+    "damage": {
+      "pendingTitle": "Dégâts en attente",
+      "pendingText": "{target} : {total} dégâts (+{bonus} critique) — {loc}",
+      "applyNow": "Appliquer les dégâts",
+      "applyFailed": "Échec de l'application des dégâts par le MJ.",
+      "noGM": "Aucun MJ connecté : les dégâts devront être appliqués plus tard.",
+      "mortallyWounded": "{target} est <b>mortellement blessé</b> : jet de sauvegarde contre la mort au début de chacun de ses tours.",
+      "hitWhileMortal": "{target} est touché alors qu'il est mortellement blessé : le malus des jets de sauvegarde contre la mort peut augmenter.",
+      "blockedByShield": "Le bouclier de {target} encaisse le coup."
+    },
+    "specialShield": {
+      "title": "{shield} de {target}",
+      "blocked": "Le bouclier arrête l'attaque : aucun dégât.",
+      "meleeThrough": "L'arme de corps à corps passe au travers du bouclier : dégâts normaux.",
+      "vHeavyPistol": "Le pistolet très lourd entame le bouclier : <b>-{amount} SP</b>, aucun dégât au personnage.",
+      "macheteShield": "Machette : 1d100 = {roll} (≤ 50) → le bouclier est touché : <b>-{amount} SP</b>.",
+      "macheteGlance": "Machette : 1d100 = {roll} (> 50) → la lame glisse sur le bouclier, aucun dégât.",
+      "macheteDirect": "1d100 = {roll} (≤ 10) → la lame perce : <b>{direct} dégâts directs</b> (1d6) au personnage.",
+      "macheteNoDirect": "1d100 = {roll} (> 10) → pas de dégâts directs.",
+      "remaining": "Bouclier : {left}/{max} SP",
+      "broken": "Le bouclier est tombé à 0 SP : il ne protège plus, les règles normales s'appliquent."
+    },
+    "crit": {
+      "title": "Blessure critique",
+      "roll": "jet",
+      "details": "Détails",
+      "reasonCritical": "2 six ou plus aux dégâts",
+      "reasonLeg": "tir visé à la jambe",
+      "noTable": "Table de blessures critiques introuvable.",
+      "notFound": "Blessure critique « {name} » introuvable dans les compendiums."
+    },
+    "aimed": {
+      "heldItemDropped": "Tir visé sur l'objet tenu : {target} lâche l'objet visé."
+    },
+    "errors": {
+      "bridge": "Cyberpunk RED – Automatisation du combat : impossible de se connecter au système Cyberpunk RED. Le module est désactivé.",
+      "workflow": "Erreur pendant la résolution de l'attaque contre {name} (voir la console).",
+      "missingData": "Données de l'attaque introuvables (acteur, arme ou cible supprimés)."
+    },
+    "settings": {
+      "enabled": {
+        "name": "Activer l'automatisation",
+        "hint": "Active le déroulement automatique des attaques (cible, défense, dégâts, critiques)."
+      },
+      "promptTarget": {
+        "name": "Demander la cible",
+        "hint": "Si aucun jeton n'est ciblé au moment d'attaquer, ouvre une fenêtre pour désigner la cible."
+      },
+      "defenseDecider": {
+        "name": "Qui choisit la défense",
+        "hint": "Qui reçoit la proposition des moyens de défense (DV, esquive, DV manuel…).",
+        "gm": "Le MJ",
+        "owner": "Le joueur propriétaire de la cible (sinon le MJ)",
+        "auto": "Automatique (meilleure option)"
+      },
+      "defenseTimeout": {
+        "name": "Délai de réponse de la défense (s)",
+        "hint": "Passé ce délai, la défense est résolue automatiquement."
+      },
+      "allowRangedDodge": {
+        "name": "Esquive des attaques à distance (REF 8+)",
+        "hint": "Propose l'esquive (DEX + Évasion) contre les attaques à distance aux cibles ayant REF 8 ou plus."
+      },
+      "autoRollDamage": {
+        "name": "Lancer les dégâts automatiquement",
+        "hint": "Si désactivé, un bouton « Lancer les dégâts » apparaît sur la carte de résultat."
+      },
+      "showDamageDialog": {
+        "name": "Afficher la fenêtre du jet de dégâts",
+        "hint": "Ouvre la fenêtre de confirmation du système avant le jet de dégâts automatique."
+      },
+      "applyDamageMode": {
+        "name": "Application des dégâts",
+        "hint": "Comment les dégâts sont appliqués à la cible (armure, ablation, bouclier, tête x2 gérés par le système).",
+        "auto": "Automatique",
+        "confirm": "Après confirmation du MJ",
+        "off": "Désactivée (boutons du système uniquement)"
+      },
+      "autoCriticalInjury": {
+        "name": "Blessures critiques automatiques",
+        "hint": "Sur 2 six ou plus aux dégâts, tire et ajoute une blessure critique (tête ou corps)."
+      },
+      "aimedShotEffects": {
+        "name": "Effets des tirs visés",
+        "hint": "Jambe : Jambe cassée si les dégâts traversent l'armure. Objet tenu : la cible lâche l'objet."
+      },
+      "specialShieldEnabled": {
+        "name": "Règle maison : boucliers spéciaux",
+        "hint": "Les armures nommées Bouclier / Skin Weave arrêtent toutes les armes. Le corps à corps passe au travers ; les pistolets très lourds font perdre 1 SP au bouclier ; la machette a 50 % de chances d'entamer le bouclier (-1 SP), puis 10 % d'infliger 1d6 dégâts directs."
+      },
+      "specialShieldNames": {
+        "name": "Noms des boucliers spéciaux (expression régulière)",
+        "hint": "Armures équipées concernées par la règle maison (insensible à la casse). Les boucliers normaux du système ne sont jamais concernés."
+      },
+      "defeatedStatus": {
+        "name": "Statut des PNJ à 0 PV",
+        "hint": "Statut appliqué aux PNJ (sans joueur propriétaire) qui tombent à 0 PV ou moins.",
+        "none": "Aucun",
+        "unconscious": "Inconscient",
+        "dead": "Mort (icône sur le jeton)"
+      },
+      "blastSize": {
+        "name": "Taille de la zone d'explosion (m)",
+        "hint": "Côté du carré touché par les grenades et roquettes (règles : 10 m, soit 5 × 5 cases)."
+      }
+    },
+    "explosive": {
+      "title": "Explosion",
+      "area": "zone de {size} m × {size} m",
+      "pickTitle": "Point d'impact",
+      "pickIntro": "<b>{weapon}</b> vise une case, pas une personne : l'explosion touche une zone de {size} m × {size} m. Cliquez le point d'impact sur la carte, ou centrez l'explosion sur un jeton.",
+      "pickOnMap": "Choisir la case sur la carte",
+      "centerOnToken": "Centrer sur le jeton coché",
+      "pickHint": "Cliquez la case visée (clic droit ou Échap pour annuler).",
+      "waiting": "En attente du MJ pour résoudre l'explosion…",
+      "timeout": "Pas de réponse du MJ : explosion résolue automatiquement.",
+      "landingTitle": "Où tombe l'explosif ?",
+      "missed": "Raté : {attack} contre DV {dv}.",
+      "unknownDv": "Jet de {attack}, DV inconnu : à vous de juger.",
+      "landingHint": "Selon les règles, le MJ choisit où l'explosif atterrit dans la zone de {size} m × {size} m autour de la case visée.",
+      "landingMap": "Choisir sur la carte",
+      "landingRandom": "Case aléatoire dans la zone",
+      "landingOnTarget": "Il tombe quand même sur la case visée",
+      "landingPickHint": "Cliquez où l'explosif atterrit (limité à la zone visée). Clic droit ou Échap : case aléatoire.",
+      "victimsTitle": "Jetons pris dans l'explosion",
+      "victimsHint": "Pour chaque jeton : subit l'explosion, tente d'esquiver (REF 8+ : DEX + Évasion + 1d10, doit battre {attack}) ou est protégé (couvert, hors souffle).",
+      "modeBlast": "Subit l'explosion",
+      "modeDodge": "Tente d'esquiver",
+      "modeCover": "Protégé / à couvert",
+      "onTarget": "SUR LA CIBLE",
+      "offTarget": "À CÔTÉ",
+      "gmDecided": "DÉCISION DU MJ",
+      "landedOnTarget": "Explose sur la case visée",
+      "landedOff": "Dévie de {m} m",
+      "stateHit": "touché",
+      "stateCover": "protégé",
+      "stateDodged": "esquive ({total})",
+      "stateDodgeFailed": "esquive ratée ({total}) — touché",
+      "nobody": "Personne dans la zone",
+      "noDamage": "Cet explosif n'inflige pas de dégâts : appliquez l'effet ci-dessous.",
+      "effect": "Effet"
+    }
+  }
+}

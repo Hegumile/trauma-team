@@ -1,0 +1,23 @@
+name: Publish Foundry system
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package system
+        run: |
+          mkdir -p /tmp/trauma-team
+          rsync -a --exclude=.git --exclude=.github --exclude='*/LOCK' --exclude='*/LOG*' ./ /tmp/trauma-team/
+          cd /tmp
+          zip -qr "$GITHUB_WORKSPACE/trauma-team.zip" trauma-team
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            system.json
+            trauma-team.zip

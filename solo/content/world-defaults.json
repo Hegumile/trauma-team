@@ -1,0 +1,128 @@
+{
+  "cursor": "systems/trauma-team/solo/assets/imported/cursor.png",
+  "combatTrack": "systems/trauma-team/solo/assets/imported/Cyberpunk 2077 Combat Music - Downloaded by theYouTubeTool.com.mp3",
+  "operations": {
+    "contracts": [
+      {
+        "id": "sato",
+        "title": "Balise fantôme",
+        "client": "Akari Sato",
+        "portrait": "akari-sato",
+        "area": "City Center",
+        "theme": "center",
+        "pin": [
+          53,
+          47.5
+        ],
+        "priority": "Platine",
+        "details": "Le terminal annonce une extraction VIP. Deux groupes cherchent la même balise.",
+        "threats": 4,
+        "reward": 1800,
+        "triage": [
+          "choc",
+          "hémorragie",
+          "respiration",
+          "choc"
+        ],
+        "successNode": "scene-6"
+      }
+    ]
+  },
+  "campaign": {
+    "version": 1,
+    "title": "Ligne rouge",
+    "start": "appel",
+    "nodes": [
+      {
+        "id": "appel",
+        "speaker": "",
+        "portrait": "systems/trauma-team/solo/assets/portraits/mara.png",
+        "portraitSide": "right",
+        "title": "Manager Mara Jane",
+        "text": "Salut le nouveau.\nJe n'ai pas beaucoup de temps à t'acorder alors écoute moi bien. Moi, c'est Mara Jane, la Manager de votre équipe d'intervention, entre autres.\nTon prédécésseur à causé la mort du fils d'un gros client, donc il s'est fait virer, tu reprend les reines de l'équipe et tu devra la coordoner pour atteindre les objectifs hebdomadaires, compris ?\nVa voir Vex, elle répondra à tes questions. ",
+        "choices": [
+          {
+            "label": "Aller voir Vex",
+            "next": "scene-2"
+          }
+        ],
+        "image": "systems/trauma-team/solo/assets/imported/1-CP77_Night_City_Medical_Center_(Little_China)_01.jpg"
+      },
+      {
+        "id": "scene-2",
+        "title": "Vex",
+        "speaker": "",
+        "text": "Salut boss, on m'a dit que tu devais arriver sous peu. Moi c'est Vex, la pilote de notre Navi médicale. Ce petit bijoux vaux plus cher que tout ce que tu possèdera jamais, alors tu demande avant d'appuyer sur des boutons au hasard, ok ?",
+        "choices": [
+          {
+            "label": "Continuer",
+            "next": "scene-3",
+            "action": ""
+          }
+        ],
+        "image": "systems/trauma-team/solo/assets/imported/2-Zetatech_Atlus_Database_CP2077.webp",
+        "portrait": "systems/trauma-team/solo/assets/portraits/vex.png"
+      },
+      {
+        "id": "scene-3",
+        "title": "Suture",
+        "speaker": "",
+        "text": "Tu est déja en train de l'embêter Vex ? Il viens d'arriver tu devrais le laisser souffler un peu.\nSalut, moi c'est Suture.\n... Quoi ? Bien sur que ce n'est pas mon vrai nom, mais qui se soucis de ça de nos jours ?\nOn a reçu plusieurs alertes, alors on ferais bien de se bouger. Prêt pour ta première mission ?",
+        "choices": [
+          {
+            "label": "Partir en mission",
+            "next": "scene-3",
+            "action": "dispatch",
+            "require": "",
+            "set": ""
+          }
+        ],
+        "portrait": "systems/trauma-team/solo/assets/portraits/suture-sans-casque.png",
+        "image": "systems/trauma-team/solo/assets/imported/3-Zetatech_Atlus_Database_CP2077.webp"
+      },
+      {
+        "id": "scene-4",
+        "title": "Aiden Pierce",
+        "speaker": "",
+        "text": "Vous devez choisir : \n\nLes Moxes ou les Maelstrom ?",
+        "choices": [
+          {
+            "label": "Moxes",
+            "next": "scene-4",
+            "require": ""
+          },
+          {
+            "label": "Maelstrom",
+            "next": "scene-4",
+            "require": ""
+          }
+        ],
+        "portrait": "systems/trauma-team/solo/assets/imported/4-Aidan_Black-removebg-preview.png",
+        "image": "systems/trauma-team/solo/assets/imported/5-arasaka-room.jpg"
+      },
+      {
+        "id": "scene-5",
+        "title": "Sugar",
+        "speaker": "",
+        "text": "",
+        "choices": []
+      },
+      {
+        "id": "scene-6",
+        "title": "Rook",
+        "speaker": "",
+        "text": "Bien joué mon gars ! t'a géré.\nTu peux compter sur nous pour t'obéir à la lettre, mais on compte sur toi pour être à la hauteur.\n\nJe crois qu'un costard veux te parler",
+        "choices": [
+          {
+            "label": "Continuer",
+            "next": "scene-4",
+            "require": "sauvetage"
+          }
+        ],
+        "portrait": "systems/trauma-team/solo/assets/portraits/rook-sans-casque.png",
+        "image": "systems/trauma-team/solo/assets/imported/6-CP77_Night_City_Medical_Center_(Little_China)_03.jpg"
+      }
+    ]
+  },
+  "menuTrack": "systems/trauma-team/solo/assets/imported/CYBERPUNK 2077 Ambient Music  Night Chill CBP 2077 Soundtrack  OST - Downloaded by theYouTubeTool.com.mp3"
+}
