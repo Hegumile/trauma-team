@@ -1,0 +1,44 @@
+{
+  "id": "trauma-team",
+  "title": "Cyberpunk RED – Automatisation du combat",
+  "description": "Automatisation complète du combat pour le système Cyberpunk RED - CORE : désignation de la cible, calcul du DV selon la portée, proposition des défenses au MJ (DV, esquive, DV manuel…), comparaison, jet de dégâts, application des dégâts (armure, ablation, boucliers, tête x2), blessures critiques et effets des tirs visés.",
+  "version": "1.6.0",
+  "authors": [
+    {
+      "name": "Claude (Anthropic) pour la table"
+    }
+  ],
+  "compatibility": {
+    "minimum": "14.359",
+    "verified": "14.370",
+    "maximum": "14"
+  },
+  "relationships": {
+    "systems": [
+      {
+        "id": "trauma-team",
+        "type": "system"
+      }
+    ]
+  },
+  "esmodules": [
+    "scripts/main.js"
+  ],
+  "styles": [
+    "styles/cpr-combat-automation.css"
+  ],
+  "languages": [
+    {
+      "lang": "fr",
+      "name": "Français",
+      "path": "lang/fr.json"
+    },
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "socket": true,
+  "license": "GPL-3.0"
+}

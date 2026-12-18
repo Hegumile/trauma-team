@@ -1,0 +1,23 @@
+<form class="dialog-sheet">
+  <div class="dialog-header cpr-flexcol">
+    <div class="text-normal text-center">
+      {{localize "CPR.dialog.loadAmmo.selectAmmoToLoadInto"}} {{this.weapon.name}}:
+    </div>
+  </div>
+  <hr/>
+  <div class="dialog-grid cpr-flexcol">
+    <ol class="dialog-list">
+      <li class="dialog-item cpr-flexrow">
+        <div class="dialog-item-name text-nowrap">
+          {{localize "CPR.actorSheets.commonActions.changeAmmo"}}:
+        </div>
+        <div class="dialog-item-input item-end">
+          <select name="selectedAmmo">
+            {{selectOptions this.ammoList selected=selectedAmmo}}
+          </select>
+        </div>
+      </li>
+    </ol>
+  </div>
+  {{> "systems/trauma-team/templates/dialog/cpr-dialog-buttons.hbs"}}
+</form>

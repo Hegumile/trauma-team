@@ -1,0 +1,16 @@
+{
+  "id": "trauma-team",
+  "title": "Trauma Team — Ligne rouge",
+  "description": "Jeu solo tactique et roman visuel pour Cyberpunk RED : dispatch, extraction et éditeur de campagne.",
+  "version": "0.8.3",
+  "compatibility": { "minimum": "14", "verified": "14.366", "maximum": "14" },
+  "esmodules": ["scripts/main.mjs"],
+  "styles": ["styles/ligne-rouge.css"],
+  "relationships": {
+    "systems": [{ "id": "trauma-team", "type": "system" }]
+  }
+}
+
+
+
+

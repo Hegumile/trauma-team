@@ -1,0 +1,20 @@
+<form class="dialog-sheet">
+  <div class="dialog-header cpr-flexcol">
+    <div class="text-normal text-center">
+      {{localize header}}
+    </div>
+  </div>
+  <div class="dialog-grid cpr-flexcol">
+    <ol class="dialog-list">
+      <li class="dialog-item cpr-flexrow">
+        <div class="dialog-item-name text-nowrap">
+          {{localize "CPR.dialog.splitItem.amountSplit"}}:
+        </div>
+        <div class="dialog-item-input text-nowrap">
+          <input name="splitAmount" type="number" value="{{splitAmount}}"/>
+        </div>
+      </li>
+    </ol>
+  </div>
+  {{> "systems/trauma-team/templates/dialog/cpr-dialog-buttons.hbs"}}
+</form>

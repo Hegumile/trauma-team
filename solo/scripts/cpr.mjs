@@ -1,0 +1,287 @@
+import { standardDV, weaponTable, shotCapacity } from "./rules.mjs";
+import { clientPortrait, crewPortrait } from "./game.mjs";
+
+export const ID = "trauma-team";
+export const HP = "system.derivedStats.hp.value";
+const MAG = "system.magazine.value";
+const statNames = ["int", "ref", "dex", "tech", "cool", "will", "luck", "move", "body", "emp"];
+const weapons = {
+  rifle: { name: "Fusil d’assaut", type: "assaultRifle", skill: "Shoulder Arms", damage: "5d6", magazine: 25, ammo: "rifle", rof: 1, auto: 4 },
+  heavy: { name: "Pistolet lourd", type: "heavyPistol", skill: "Handgun", damage: "3d6", magazine: 8, ammo: "heavyPistol", rof: 2 },
+  smg: { name: "Pistolet-mitrailleur", type: "smg", skill: "Handgun", damage: "2d6", magazine: 30, ammo: "medPistol", rof: 1, auto: 3 },
+  pistol: { name: "Pistolet moyen", type: "medPistol", skill: "Handgun", damage: "2d6", magazine: 12, ammo: "medPistol", rof: 2 },
+  shotgun: { name: "Fusil à pompe", type: "shotgun", skill: "Shoulder Arms", damage: "5d6", magazine: 4, ammo: "shotgunSlug", rof: 1 }
+};
+const roles = {
+  rook: { stats: [5,8,7,5,7,7,6,6,7,4], role: "Solo", weapon: "rifle", sp: 11, implant: "Bras cybernétique", cyberware: "Cyberarm",
+    skills: { "Shoulder Arms": 6, Handgun: 4, Evasion: 6, Athletics: 4, Perception: 4, Brawling: 4, Tactics: 6, Concentration: 6 } },
+  suture: { stats: [7,7,6,8,5,6,6,6,5,6], role: "Medtech", weapon: "heavy", sp: 7, implant: "Biomoniteur", cyberware: "Biomonitor",
+    skills: { Handgun: 6, "First Aid": 6, "Paramedic": 6, Perception: 4, Evasion: 4, Conversation: 6, "Human Perception": 6 } },
+  echo: { stats: [7,8,8,5,5,6,5,8,4,6], role: "Solo", weapon: "smg", sp: 7, implant: "Cyberoptique · vision 9 cases", cyberware: "Cybereye",
+    skills: { Handgun: 6, Stealth: 6, Perception: 6, Athletics: 6, Evasion: 6, Tracking: 6, "Local Expert": 4 } },
+  patch: { stats:[6,6,7,7,6,5,5,8,5,6], role:"Medtech", weapon:"pistol", sp:7, implant:"Biomoniteur", cyberware:"Biomonitor",
+    skills:{Handgun:5, "First Aid":6, Paramedic:5, Athletics:6, Evasion:4} },
+  fuse: { stats:[5,7,6,6,5,7,5,5,8,5], role:"Solo", weapon:"shotgun", sp:11, implant:"Bras cybernétique", cyberware:"Cyberarm",
+    skills:{"Shoulder Arms":6, Tactics:5, Evasion:5, Brawling:6} },
+  kite: { stats:[6,8,7,5,5,6,5,8,5,5], role:"Solo", weapon:"heavy", sp:7, implant:"Cyberoptique · vision 8 cases", cyberware:"Cybereye",
+    skills:{Handgun:5, Stealth:6, Evasion:6, Perception:5, Athletics:6} }
+};
+export function crewEquipment(id) {
+  const {stats,weapon,sp,implant} = roles[id];
+  return {ref:stats[1],tech:stats[3],move:stats[7],body:stats[8],sp,implant,weapon:weapons[weapon].name};
+}
+const threats = [
+  { stats: [3,5,5,3,4,3,3,5,3,3], weapon: "pistol", sp: 4, skills: { Handgun: 3, Evasion: 2 } },
+  { stats: [4,6,5,3,4,4,3,5,4,3], weapon: "heavy", sp: 4, skills: { Handgun: 4, Evasion: 3 } },
+  { stats: [4,6,6,4,5,4,3,6,5,3], weapon: "smg", sp: 7, skills: { Handgun: 4, Evasion: 4 } },
+  { stats: [5,7,6,4,5,5,4,6,5,4], weapon: "rifle", sp: 7, skills: { "Shoulder Arms": 4, Evasion: 4 } }
+];
+const civilian = { stats: [5,4,4,5,4,4,4,4,4,5], skills: {} };
+const systemUtils = () => import(foundry.utils.getRoute("systems/" + game.system.id + "/modules/utils/cpr-systemUtils.js")).then(module => module.default);
+const skillAliases = { "Shoulder Arms": ["Épaules", "Armes d’épaule", "Armes d'épaule"], Handgun: ["Armes de poing"] };
+const asset = key => "systems/trauma-team/solo/assets/" + key + "-2070.png";
+const normalize = name => name.normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
+const health = actor => actor.system.derivedStats.hp;
+
+function actorItems(profile, coreSkills, roleDocs, cyberDocs) {
+  const skillName = key => {
+    const choices = [key, ...(skillAliases[key] ?? [])].map(normalize);
+    return coreSkills.find(item => choices.includes(normalize(item.name)))?.name ?? key;
+  };
+  const ranks = new Map(Object.entries(profile.skills).map(([key, rank]) => [skillName(key), rank]));
+  const items = coreSkills.map(item => ({
+    name: item.name, type: item.type, img: item.img,
+    system: { ...item.toObject().system, level: ranks.get(item.name) ?? (item.system.basic ? 2 : 0) }
+  }));
+  for (const [name, level] of ranks) {
+    if (!items.some(skill => skill.name === name)) {
+      items.push({ name, type: "skill", system: { level, stat: name === "First Aid" || name === "Paramedic" ? "tech" : "ref" } });
+    }
+  }
+  const role = roleDocs.find(item => item.name === profile.role);
+  if (role) items.push({ name: role.name, type: "role", img: role.img, system: { ...role.toObject().system, rank: 4 } });
+  const implant = cyberDocs.find(item => normalize(item.name) === normalize(profile.cyberware ?? ""));
+  if (implant) items.push({name:implant.name,type:implant.type,img:implant.img,system:implant.toObject().system});
+  if (!profile.weapon) return items;
+
+  const weapon = weapons[profile.weapon];
+  const ammoId = foundry.utils.randomID();
+  items.push({
+    _id: ammoId, name: "Munition standard · " + weapon.name, type: "ammo",
+    system: { amount: weapon.magazine * 2, variety: weapon.ammo }
+  }, {
+    name: weapon.name, type: "weapon", flags: { [ID]: { primary: true } },
+    system: {
+      equipped: "equipped", isRanged: true, weaponType: weapon.type,
+      weaponSkill: skillName(weapon.skill), damage: weapon.damage, rof: weapon.rof, dvTable: weaponTable(weapon.type),
+      fireModes: { autoFire: weapon.auto ?? 0, suppressiveFire: Boolean(weapon.auto) },
+      magazine: { value: weapon.magazine, max: weapon.magazine },
+      ammoVariety: [weapon.ammo], installedItems: { allowedTypes: ["ammo", "itemUpgrade"], list: [ammoId] }
+    }
+  }, {
+    name: profile.sp === 11 ? "Light Armorjack" : profile.sp === 7 ? "Kevlar" : "Leather",
+    type: "armor", system: { equipped: "equipped", bodyLocation: { sp: profile.sp } }
+  });
+  return items;
+}
+
+export async function roster(tactical, contract) {
+  const entries = [
+    ...tactical.team.map(unit => ({ key: unit.id, name: unit.name, type: "character", portrait: unit.id,
+      profile: roles[unit.id], bio: unit.bio })),
+    ...tactical.enemies.map((unit, i) => ({ key: unit.id, name: unit.name, type: "mook", portrait: i < 2 ? "hostile" : "security",
+      profile: threats[i % threats.length], bio: "Opposition de terrain." })),
+    { key: "client-" + contract.id, name: contract.client, type: "mook", portrait: "client",
+      profile: civilian, bio: contract.details }
+  ];
+  const byKey = new Map(game.actors.filter(actor => actor.getFlag(ID, "roster")).map(actor => [actor.getFlag(ID, "roster"), actor]));
+  const missing = entries.filter(entry => !byKey.has(entry.key));
+  if (missing.length) {
+    const folder = game.folders.find(doc => doc.type === "Actor" && doc.getFlag(ID, "rosterFolder"))
+      ?? await Folder.create({ name: "Ligne rouge", type: "Actor", color: "#b1384e", flags: { [ID]: { rosterFolder: true } } });
+    const utils = await systemUtils();
+    const [skills, roleDocs, cyberDocs] = await Promise.all([
+      utils.GetCoreSkills(), game.packs.get(game.system.id + ".core_roles")?.getDocuments() ?? [],
+      game.packs.get(game.system.id + ".core_cyberware")?.getDocuments() ?? []
+    ]);
+    const created = await CONFIG.Actor.documentClass.createDocuments(missing.map(({ key, name, type, portrait, profile, bio }) => {
+      const stats = Object.fromEntries(statNames.map((stat, i) => [stat, { value: profile.stats[i] }]));
+      stats.luck.max = stats.luck.value;
+      stats.emp.max = stats.emp.value;
+      const hp = 10 + 5 * Math.ceil((stats.body.value + stats.will.value) / 2);
+      const humanity = stats.emp.value * 10;
+      const image = key.startsWith("client-") ? clientPortrait(contract)
+        : type === "character" ? crewPortrait(key) : asset(portrait);
+      return {
+        name, type, folder: folder.id, img: image, items: actorItems(profile, skills, roleDocs, cyberDocs),
+        flags: { [ID]: { roster: key } },
+        system: {
+          stats, information: { alias: name, description: bio },
+          derivedStats: { hp: { value: hp, max: hp }, humanity: { value: humanity, max: humanity } },
+          ...(type === "character" ? { lifepath: { personality: bio } } : {})
+        },
+        prototypeToken: { actorLink: false, texture: { src: image }, bar1: { attribute: "derivedStats.hp" } }
+      };
+    }), { keepEmbeddedIds: true });
+    for (const actor of created) byKey.set(actor.getFlag(ID, "roster"), actor);
+  }
+  for (const entry of entries) {
+    const actor = byKey.get(entry.key);
+    const weapon = actor.itemTypes.weapon.find(item => item.getFlag(ID, "primary"));
+    await alignWeaponTable(weapon);
+    if (/^systems\/trauma-team\/solo\/assets\/(?:rook|suture|echo|hostile|client)\.png$/.test(actor.img)) {
+      await actor.update({ img: asset(entry.portrait), "prototypeToken.texture.src": asset(entry.portrait) });
+    }
+  }
+  return byKey;
+}
+
+export async function alignWeaponTable(weapon) {
+  const name = weaponTable(weapon?.system.weaponType);
+  if (name && weapon.system.dvTable !== name) await weapon.update({ "system.dvTable": name });
+}
+
+export function weaponOf(actor) {
+  const weapons = actor.itemTypes.weapon.filter(item => item.system.isRanged && item.system.equipped === "equipped");
+  return weapons.find(item => item.id === actor.system.externalData.currentWeapon?.id)
+    ?? weapons.find(item => item.getFlag(ID, "primary")) ?? weapons[0];
+}
+
+export function readSheet(unit, actor) {
+  const weapon = weaponOf(actor);
+  unit.hp = Math.max(0, health(actor).value);
+  unit.maxHp = health(actor).max;
+  unit.move = Math.max(1, actor.getStat("move") + actor.getArmorPenaltyMods("move"));
+  unit.ref = actor.getStat("ref");
+  unit.rof = shotCapacity(weapon?.system.rof);
+  unit.weapon = weapon?.name ?? "Sans arme équipée";
+  unit.ammo = weapon?.system.magazine.value ?? 0;
+  unit.maxAmmo = weapon ? unit.ammo + weapon.getUpgradedMagazine() : 0;
+  unit.reserve = weapon?.getInstalledItems("ammo")[0]?.system.amount ?? 0;
+}
+
+export async function reloadWeapon(actor) {
+  const item = weaponOf(actor);
+  if (!item || item.getUpgradedMagazine() <= 0 || !item.getInstalledItems("ammo")[0]?.system.amount) return false;
+  await item.reload();
+  return true;
+}
+
+function findSkill(actor, aliases) {
+  const names = aliases.map(normalize);
+  return actor.itemTypes.skill.find(skill => names.includes(normalize(skill.name)));
+}
+
+export async function stabilizePatient(actor, patient) {
+  const skills = [["First Aid", "Premiers secours", "Premiers soins"], ["Paramedic", "Assistance médicale"]]
+    .map(names => findSkill(actor, names)).filter(Boolean);
+  const skill = skills.sort((a, b) => b.system.level - a.system.level)[0];
+  const hp = health(patient);
+  const defense = hp.value <= 0 ? 15 : hp.value < Math.ceil(hp.max / 2) ? 13 : 10;
+  if (!skill) return { defense, total: null, success: false };
+  const roll = skill.createRoll("skill", actor);
+  await roll.roll();
+  if (roll.resultTotal > defense && hp.value <= 0) await patient.update({ [HP]: 1 });
+  return { defense, total: roll.resultTotal, success: roll.resultTotal > defense };
+}
+
+async function rollCPR(test, silent) {
+  if (!silent) return test.roll();
+  // Keep the system's result calculation, including the single critical d10, without its 3D dice bridge.
+  const Roll = foundry.dice.Roll;
+  test._roll = await new Roll(test.formula).evaluate();
+  test.initialRoll = test._roll.total;
+  const term = test._roll.terms[0];
+  test.faces = term.results?.map(result => result.result) ?? [];
+  if (test.wasCritical() && test.calculateCritical) {
+    test._critRoll = await new Roll(test.formula).evaluate();
+    test.criticalRoll = test._critRoll.total;
+  }
+  test._computeResult();
+}
+
+export async function buildAttack(source, victim, meters, aimed, evade, silent = false, targetEnemy = false) {
+  const actor = source.actor;
+  const item = weaponOf(actor);
+  if (!item?.system.magazine.value) return null;
+  const utils = await systemUtils();
+  const attackType = aimed ? "aimed" : "single";
+  const burst = item.system.fireModes?.autoFire > 0 ||
+    ["assaultRifle", "smg", "heavySmg"].includes(item.system.weaponType);
+  let dv = standardDV(item.system.weaponType, meters);
+  if (dv === null) return null;
+  if (dv === undefined) {
+    const table = utils.FindWeaponDvTable(await utils.GetDvTables(), utils.GetWeaponDvName(item));
+    const entry = table?.results.find(result => Math.ceil(meters) >= result.range[0] && Math.ceil(meters) <= result.range[1]);
+    dv = Number.parseInt(entry?.name || entry?.text || entry?.description, 10);
+  }
+  if (!Number.isFinite(dv)) throw new Error("Table de difficulté introuvable pour « " + item.name + " ».");
+  let defense = dv;
+  if (evade && victim.actor.getStat("ref") >= 8) {
+    const skill = findSkill(victim.actor, ["Evasion", "Esquive"]);
+    const roll = skill?.createRoll("skill", victim.actor);
+    if (roll) { await rollCPR(roll, silent || targetEnemy); defense = roll.resultTotal; }
+  }
+  const attack = item.createRoll(aimed ? "aimed" : "attack", actor);
+  await rollCPR(attack, silent);
+  const hit = attack.resultTotal > defense;
+  let damage;
+  if (hit) {
+    const options = { attackType, useWeaponDamage: false };
+    Hooks.callAll("cprCombatAutomation.configureDamage", options);
+    const roll = item.createRoll("damage", actor, { damageType: aimed ? "aimed" : "damage", ignoreForcedAutofire: options.useWeaponDamage });
+    Hooks.callAll("cprCombatAutomation.prepareDamage", {
+      roll, attackType, margin: attack.resultTotal - defense, dvMargin: attack.resultTotal - dv,
+      skillRank: actor.getSkillLevel(item.system.weaponSkill), useWeaponDamage: options.useWeaponDamage
+    });
+    await rollCPR(roll, silent);
+    const extra = roll.rollCardExtraArgs;
+    damage = {
+      total: Math.max(0, roll.resultTotal), bonus: roll.wasCritical() ? roll.bonusDamage : 0,
+      isCritical: roll.wasCritical(), location: roll.location, ablation: extra.ablationValue ?? 1,
+      ammoVariety: extra.ammoVariety, ammoType: extra.ammoType, ignoreArmorPercent: extra.ignoreArmorPercent ?? 0,
+      ignoreBelowSP: extra.ignoreBelowSP ?? 0, lethal: extra.ammoType !== "rubber"
+    };
+  }
+  await item.update({ [MAG]: item.system.magazine.value - 1 });
+  return { attackType, attack: attack.resultTotal, defense, damage, burst };
+}
+
+async function addCriticalInjury(actor, location) {
+  const part = location === "head" ? "head" : "body";
+  const pack = game.packs.get(game.settings.get(game.system.id, "criticalInjuryRollTableCompendium"));
+  const tables = await pack?.getDocuments() ?? [];
+  const isHead = table => /head|tête/i.test(table.name);
+  const table = tables.find(candidate => isHead(candidate) === (part === "head"));
+  if (!table) return;
+  const { results } = await table.roll();
+  const result = results[0];
+  if (!result) return;
+  let injury = result.documentUuid ? await fromUuid(result.documentUuid).catch(() => null) : null;
+  if (injury?.type !== "criticalInjury") {
+    const injuries = game.packs.get(game.system.id + ".core_critical-injuries-" + part);
+    const index = await injuries?.getIndex();
+    const entry = index?.find(item => item.name === (result.name || result.text));
+    injury = entry ? await injuries.getDocument(entry._id) : null;
+  }
+  if (injury?.type === "criticalInjury") {
+    const data = injury.toObject();
+    delete data._id;
+    await actor.createEmbeddedDocuments("Item", [data]);
+  }
+}
+
+export async function applyDamage(source, victim, attackType, damage) {
+  const automation = game.traumaAutomation;
+  if (automation?.applyDamage) {
+    await automation.applyDamage({ targetTokenUuid: victim.uuid, attackerTokenUuid: source.uuid, attackType, damage });
+    return;
+  }
+  const reduction = { damageReductionRole: true, damageReductionAE: true, useShield: true, brainDamageReduction: true };
+  await victim.actor._applyDamage(damage.total, damage.bonus, damage.location, damage.ablation, damage.ammoVariety,
+    damage.ignoreArmorPercent, damage.ignoreBelowSP, damage.lethal, reduction);
+  if (damage.isCritical) await addCriticalInjury(victim.actor, damage.location).catch(error => console.warn(ID, error));
+}
+
+
+

@@ -1,0 +1,231 @@
+{
+  "CCA": {
+    "cardAlias": "Combat Automation",
+    "rangePreview": {
+      "distance": "{distance} {units}",
+      "dv": "DV {dv}",
+      "outOfRange": "Out of range",
+      "unavailable": "DV unavailable"
+    },
+    "attackType": {
+      "attack": "Attack",
+      "aimed": "Aimed Shot",
+      "autofire": "Autofire",
+      "suppressive": "Suppressive Fire"
+    },
+    "location": {
+      "body": "Body",
+      "head": "Head",
+      "heldItem": "Held Item",
+      "leg": "Leg"
+    },
+    "target": {
+      "title": "Choose target",
+      "pickOne": "Choose the target of <b>{weapon}</b>:",
+      "pickMany": "Choose the targets of <b>{weapon}</b> (area):",
+      "attack": "Attack",
+      "onMap": "Target on map",
+      "noTarget": "No target",
+      "noneOnScene": "No token available on the scene.",
+      "noneSelected": "No target selected: attack cancelled.",
+      "outOfRange": "Out of range",
+      "mapHint": "Target a token on the map (hover + T, or double right-click). Escape to cancel."
+    },
+    "defense": {
+      "title": "Defense of {name}",
+      "attacks": "attacks",
+      "ranged": "ranged",
+      "melee": "melee",
+      "attackRoll": "Attack roll:",
+      "die": "die",
+      "critSuccess": "Critical success!",
+      "critFail": "Critical failure!",
+      "distance": "Distance",
+      "meleeOutOfReach": "Target out of melee reach",
+      "choose": "Means of defense",
+      "optDv": "Range DV: <b>{dv}</b> <small>({table})</small>",
+      "optDvOutOfRange": "Out of range (max {max} m) — miss",
+      "optDvUnavailable": "Range DV unavailable (no table or distance)",
+      "optDodge": "Dodge: DEX {dex} + Evasion {evasion} + 1d10",
+      "dodgeNeedsRef": "REF 8+ required, current REF {ref}",
+      "optParry": "Parry: DEX {dex} + weapon skill + 1d10, with",
+      "parryNone": "Parry: no melee weapon equipped",
+      "resParry": "Parry ({weapon}): {total}",
+      "extraD10": "Extra defense die (+1d10)",
+      "extraD10Res": "+ 1d10 ({die}) = {total}",
+      "optManual": "Manual DV:",
+      "optAutoHit": "No defense (automatic hit)",
+      "optAutoMiss": "Automatic miss (cover, impossible…)",
+      "modifier": "Defense modifier",
+      "openRollDialog": "Open roll dialog (luck, modifiers)",
+      "validate": "Confirm defense",
+      "waiting": "Waiting for {name}'s defense (GM)…",
+      "timeout": "No answer for {name}'s defense: resolved automatically.",
+      "resDv": "Range DV {dv} ({table})",
+      "resDodge": "Dodge: {total}",
+      "resManual": "DV set by GM: {dv}",
+      "resAutoHit": "No defense",
+      "resNoDefense": "No defense",
+      "resAutoMiss": "Miss (GM decision)",
+      "resOutOfRange": "Out of range"
+    },
+    "result": {
+      "attack": "Attack roll",
+      "defense": "Defense",
+      "hit": "HIT",
+      "hitBy": "HIT (+{margin})",
+      "miss": "MISS",
+      "autofireMult": "Autofire multiplier: x{mult} (capped by weapon)",
+      "rollDamage": "Roll damage"
+    },
+    "suppressive": {
+      "check": "WILL + Concentration + 1d10 vs the Autofire check",
+      "success": "{target} keeps their nerve.",
+      "failure": "{target} must use their next Move Action to get into cover.",
+      "immune": "Unaffected",
+      "cancelled": "Roll cancelled"
+    },
+    "damage": {
+      "pendingTitle": "Pending damage",
+      "pendingText": "{target}: {total} damage (+{bonus} critical) — {loc}",
+      "applyNow": "Apply damage",
+      "applyFailed": "The GM failed to apply damage.",
+      "noGM": "No GM connected: damage must be applied later.",
+      "mortallyWounded": "{target} is <b>mortally wounded</b>: Death Save at the start of each of their turns.",
+      "hitWhileMortal": "{target} was hit while mortally wounded: the Death Save penalty may increase.",
+      "blockedByShield": "{target}'s shield takes the hit."
+    },
+    "specialShield": {
+      "title": "{target}'s {shield}",
+      "blocked": "The shield stops the attack: no damage.",
+      "meleeThrough": "The melee weapon goes through the shield: normal damage.",
+      "vHeavyPistol": "The very heavy pistol wears the shield down: <b>-{amount} SP</b> to the shield, no damage to the character.",
+      "macheteShield": "Machete: 1d100 = {roll} (≤ 50) → the shield is hit: <b>-{amount} SP</b>.",
+      "macheteGlance": "Machete: 1d100 = {roll} (> 50) → the blade glances off the shield, no damage.",
+      "macheteDirect": "1d100 = {roll} (≤ 10) → the blade gets through: <b>{direct} direct damage</b> (1d6) to the character.",
+      "macheteNoDirect": "1d100 = {roll} (> 10) → no direct damage.",
+      "remaining": "Shield: {left}/{max} SP",
+      "broken": "The shield is down to 0 SP: it no longer protects, normal rules apply."
+    },
+    "crit": {
+      "title": "Critical Injury",
+      "roll": "roll",
+      "details": "Details",
+      "reasonCritical": "two or more 6s on damage",
+      "reasonLeg": "aimed shot to the leg",
+      "noTable": "Critical injury table not found.",
+      "notFound": "Critical injury \"{name}\" not found in compendiums."
+    },
+    "aimed": {
+      "heldItemDropped": "Aimed shot at held item: {target} drops the targeted item."
+    },
+    "errors": {
+      "bridge": "Cyberpunk RED – Combat Automation: unable to hook into the Cyberpunk RED system. The module is disabled.",
+      "workflow": "Error while resolving the attack against {name} (see console).",
+      "missingData": "Attack data not found (actor, weapon or target deleted)."
+    },
+    "settings": {
+      "enabled": {
+        "name": "Enable automation",
+        "hint": "Automatic attack resolution (target, defense, damage, criticals)."
+      },
+      "promptTarget": {
+        "name": "Ask for target",
+        "hint": "If no token is targeted when attacking, open a target picker."
+      },
+      "defenseDecider": {
+        "name": "Who chooses the defense",
+        "hint": "Who receives the proposed means of defense (DV, dodge, manual DV…).",
+        "gm": "The GM",
+        "owner": "The target's owning player (else GM)",
+        "auto": "Automatic (best option)"
+      },
+      "defenseTimeout": {
+        "name": "Defense answer timeout (s)",
+        "hint": "After this delay the defense is resolved automatically."
+      },
+      "allowRangedDodge": {
+        "name": "Dodge ranged attacks (REF 8+)",
+        "hint": "Offer dodging (DEX + Evasion) against ranged attacks to targets with REF 8+."
+      },
+      "autoRollDamage": {
+        "name": "Roll damage automatically",
+        "hint": "If disabled, a \"Roll damage\" button appears on the result card."
+      },
+      "showDamageDialog": {
+        "name": "Show damage roll dialog",
+        "hint": "Open the system's confirmation dialog before the automatic damage roll."
+      },
+      "applyDamageMode": {
+        "name": "Damage application",
+        "hint": "How damage is applied (armor, ablation, shield, head x2 handled by the system).",
+        "auto": "Automatic",
+        "confirm": "After GM confirmation",
+        "off": "Disabled (system buttons only)"
+      },
+      "autoCriticalInjury": {
+        "name": "Automatic critical injuries",
+        "hint": "On two or more 6s on damage, draw and add a critical injury (head or body)."
+      },
+      "aimedShotEffects": {
+        "name": "Aimed shot effects",
+        "hint": "Leg: Broken Leg if damage gets through armor. Held item: target drops it."
+      },
+      "specialShieldEnabled": {
+        "name": "House rule: special shields",
+        "hint": "Armor named Bouclier / Skin Weave stops every weapon. Melee goes through; very heavy pistols wear 1 SP off the shield; machetes have a 50% chance to hit the shield (-1 SP), then 10% to deal 1d6 direct damage."
+      },
+      "specialShieldNames": {
+        "name": "Special shield names (regular expression)",
+        "hint": "Equipped armor affected by the house rule (case-insensitive). The system's regular shields are never affected."
+      },
+      "defeatedStatus": {
+        "name": "NPC status at 0 HP",
+        "hint": "Status applied to NPCs (no player owner) dropping to 0 HP or less.",
+        "none": "None",
+        "unconscious": "Unconscious",
+        "dead": "Dead (token overlay)"
+      },
+      "blastSize": {
+        "name": "Blast area size (m)",
+        "hint": "Side of the square hit by grenades and rockets (rules: 10 m, i.e. 5 × 5 squares)."
+      }
+    },
+    "explosive": {
+      "title": "Explosion",
+      "area": "{size} m × {size} m area",
+      "pickTitle": "Impact point",
+      "pickIntro": "<b>{weapon}</b> targets a square, not a person: the blast hits a {size} m × {size} m area. Click the impact point on the map, or centre the blast on a token.",
+      "pickOnMap": "Pick the square on the map",
+      "centerOnToken": "Centre on the checked token",
+      "pickHint": "Click the target square (right-click or Escape to cancel).",
+      "waiting": "Waiting for the GM to resolve the explosion…",
+      "timeout": "No answer from the GM: explosion resolved automatically.",
+      "landingTitle": "Where does the explosive land?",
+      "missed": "Missed: {attack} vs DV {dv}.",
+      "unknownDv": "Roll of {attack}, DV unknown: your call.",
+      "landingHint": "By the rules, the GM decides where the explosive lands within the {size} m × {size} m area around the intended square.",
+      "landingMap": "Pick on the map",
+      "landingRandom": "Random square in the area",
+      "landingOnTarget": "It lands on the intended square anyway",
+      "landingPickHint": "Click where the explosive lands (limited to the target area). Right-click or Escape: random square.",
+      "victimsTitle": "Tokens caught in the blast",
+      "victimsHint": "For each token: takes the blast, tries to dodge (REF 8+: DEX + Evasion + 1d10, must beat {attack}) or is protected (cover, out of the blast).",
+      "modeBlast": "Takes the blast",
+      "modeDodge": "Tries to dodge",
+      "modeCover": "Protected / in cover",
+      "onTarget": "ON TARGET",
+      "offTarget": "OFF TARGET",
+      "gmDecided": "GM DECISION",
+      "landedOnTarget": "Explodes on the intended square",
+      "landedOff": "Lands {m} m off",
+      "stateHit": "hit",
+      "stateCover": "protected",
+      "stateDodged": "dodged ({total})",
+      "stateDodgeFailed": "dodge failed ({total}) — hit",
+      "nobody": "Nobody in the area",
+      "noDamage": "This explosive deals no damage: apply the effect below.",
+      "effect": "Effect"
+    }
+  }
+}

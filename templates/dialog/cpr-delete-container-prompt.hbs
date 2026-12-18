@@ -1,0 +1,24 @@
+<form class="dialog-sheet">
+  <div class="dialog-header cpr-flexcol">
+    <div class="text-normal text-center">
+      {{localize "CPR.dialog.deleteContainer.header"}}
+    </div>
+    <div class="text-center">
+      {{localize "CPR.dialog.deleteContainer.subHeader"}}
+    </div>
+  </div>
+  <hr/>
+  <div class="dialog-grid cpr-flexcol">
+    <ol class="dialog-list">
+      <li class="dialog-item cpr-flexrow">
+        <div class="dialog-item-name">
+          {{localize "CPR.dialog.deleteContainer.deleteInstalled"}}
+        </div>
+        <div class="dialog-item-input">
+          <input type="checkbox" name="deleteInstalled" {{checked deleteInstalled}}/>
+        </div>
+      </li>
+    </ol>
+  </div>
+  {{> "systems/trauma-team/templates/dialog/cpr-dialog-buttons.hbs"}}
+</form>

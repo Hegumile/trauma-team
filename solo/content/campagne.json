@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "title": "Ligne rouge",
+  "start": "appel",
+  "nodes": [
+    {
+      "id": "appel", "speaker": "Mara · Dispatch", "portrait": "systems/trauma-team/solo/assets/portraits/mara.png", "portraitSide": "right", "title": "La nuit des doublons",
+      "text": "Il pleut jusque dans les capteurs. Trois balises se sont allumées sur le même canal. Une seule a le droit de nous appeler. À vous de choisir comment on entre dans cette histoire.",
+      "choices": [
+        { "label": "Ouvrir le canal aux civils.", "next": "radio", "set": "civils" },
+        { "label": "Rester sur la fréquence contractuelle.", "next": "contrat", "set": "protocole" }
+      ]
+    },
+    {
+      "id": "radio", "speaker": "Suture · Médecin", "portrait": "systems/trauma-team/solo/assets/portraits/suture.png", "portraitSide": "left", "title": "Canal ouvert",
+      "text": "Merci. Je préfère entendre les appels avant de savoir qui a payé. Garde une ligne libre, je veux pouvoir les rappeler.",
+      "choices": [{ "label": "Ouvrir le dispatch", "next": "dispatch" }]
+    },
+    {
+      "id": "contrat", "speaker": "Vex · Pilote", "portrait": "systems/trauma-team/solo/assets/portraits/vex.png", "portraitSide": "right", "title": "Canal verrouillé",
+      "text": "Compris. Si le siège écoute, on est exemplaires. Je coupe la télémétrie cabine dès qu’on décolle.",
+      "choices": [{ "label": "Ouvrir le dispatch", "next": "dispatch" }]
+    },
+    {
+      "id": "dispatch", "speaker": "Mara · Dispatch", "portrait": "systems/trauma-team/solo/assets/portraits/mara.png", "portraitSide": "right", "title": "Ordres de sortie",
+      "text": "Les appels sont sur le terminal. Coupe-circuit à portée de main. On revient au complet.",
+      "choices": [
+        { "label": "Voir les contrats", "next": "rapport", "action": "dispatch" },
+        { "label": "Demander l’avis d’Echo", "next": "reco-echo" },
+        { "label": "Demander l’avis de Rook", "next": "reco-rook" }
+      ]
+    },
+    {
+      "id": "reco-echo", "speaker": "Echo · Éclaireuse", "portrait": "systems/trauma-team/solo/assets/portraits/echo.png", "portraitSide": "left", "title": "Le signal fixe",
+      "text": "Sur les trois balises, une seule bouge encore. Les deux autres tournent en boucle avec le même signal. J’aimerais voir les derniers relevés avant qu’on décolle.",
+      "choices": [{ "label": "Voir les contrats", "next": "rapport", "action": "dispatch" }]
+    },
+    {
+      "id": "reco-rook", "speaker": "Rook · Protection", "portrait": "systems/trauma-team/solo/assets/portraits/rook.png", "portraitSide": "right", "title": "Le chemin du retour",
+      "text": "À l’arrivée, repérez une sortie qui reste praticable avec un patient sur les bras. Je vous ouvre le passage si ça dégénère.",
+      "choices": [{ "label": "Voir les contrats", "next": "rapport", "action": "dispatch" }]
+    },
+    {
+      "id": "rapport", "speaker": "Mara · Dispatch", "portrait": "systems/trauma-team/solo/assets/portraits/mara.png", "portraitSide": "right", "title": "Après l’atterrissage",
+      "text": "Le siège demande les enregistrements. Notre client n’est pas le seul à avoir déclenché une balise clonée, et quelqu’un efface déjà les traces.",
+      "choices": [
+        { "label": "Confier une copie à Suture.", "next": "archives", "require": "civils", "set": "copie" },
+        { "label": "Envoyer le rapport au siège.", "next": "silence", "set": "siege" }
+      ]
+    },
+    {
+      "id": "archives", "speaker": "Suture · Médecin", "portrait": "systems/trauma-team/solo/assets/portraits/suture.png", "portraitSide": "left", "title": "La copie",
+      "text": "Je mets ça à l’abri. Demain, j’irai voir qui utilise nos balises pour fabriquer des fantômes.",
+      "choices": [{ "label": "Reprendre la veille", "next": "rapport", "action": "dispatch" }]
+    },
+    {
+      "id": "silence", "speaker": "Vex · Pilote", "portrait": "systems/trauma-team/solo/assets/portraits/vex.png", "portraitSide": "right", "title": "Accusé de réception",
+      "text": "Ils ont répondu avant même que l’envoi soit terminé. Si ça sonne encore cette nuit, je veux entendre ce que la radio a à dire.",
+      "choices": [{ "label": "Reprendre la veille", "next": "rapport", "action": "dispatch" }]
+    }
+  ]
+}
+
