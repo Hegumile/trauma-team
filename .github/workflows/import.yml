@@ -1,0 +1,23 @@
+
+name: Import Trauma Team 1.0.0
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Import verified release
+        run: |
+          set -eu
+          curl -fsSL https://github.com/Hegumile/trauma-team/releases/download/v1.0.0/trauma-team.zip -o /tmp/system.zip
+          echo '5a79e24e5931c4edb18f626d483d3bb888f737bdc0c6e022cb12d932f4b7c29b  /tmp/system.zip' | sha256sum -c -
+          unzip -q /tmp/system.zip -d /tmp/unpacked
+          rsync -a --exclude=.git --exclude=.github /tmp/unpacked/trauma-team/ ./
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add .
+          git diff --cached --quiet || git commit -m 'Import Trauma Team 1.0.0'
+          git push origin HEAD:main
