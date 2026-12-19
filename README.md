@@ -1,21 +1,75 @@
-# Trauma Team — Ligne rouge
+<div align="center">
+  <img src=".github/ligne-rouge.svg" width="100%" alt="Trauma Team — Ligne rouge">
+  <img src="solo/assets/menu-trauma-team.png" width="100%" alt="Un agent casqué devant l’emblème rouge de Trauma Team">
+  <p><strong>Night City &nbsp; / &nbsp; Sauvetage tactique en solo &nbsp; / &nbsp; Foundry VTT 14 &nbsp; / &nbsp; Français</strong></p>
+  <a href="#installation"><strong>Installer le jeu</strong></a> &nbsp; · &nbsp;
+  <a href="solo/README.md">Guide de terrain</a> &nbsp; · &nbsp;
+  <a href="solo/README.md#créer-un-récit">Créer une campagne</a> &nbsp; · &nbsp;
+  <a href="https://github.com/Hegumile/trauma-team/releases/latest">Dernière version</a>
+</div>
 
-Système autonome pour Foundry VTT 14.366. Le moteur Cyberpunk RED et le jeu solo sont intégrés dans le même système.
+## Un appel. Trois agents. Un patient à ramener.
+
+Le dispatch te propose un contrat Platine. Tu as **36 tours** pour stabiliser le patient ou le mettre à bord. Tu peux foncer vers sa position avec Patch, ou envoyer Echo repérer un passage à couvert. Et si ta Navi percute un appareil pendant l’approche, le patient en subit déjà les conséquences.
+
+**Trauma Team — Ligne rouge** mêle pilotage, combat au tour par tour et roman visuel. Le système intègre le moteur Cyberpunk RED, les scènes tactiques, les dialogues et les sons du jeu.
 
 ## Installation
 
-Dans Configuration, Systèmes de jeu, Installer un système, utiliser le manifest de la dernière release.
+1. Dans Foundry VTT 14, ouvre **Configuration → Systèmes de jeu → Installer un système**.
+2. Colle cette adresse dans le champ **URL du manifeste**, puis clique sur **Installer**.
 
-https://github.com/Hegumile/trauma-team/releases/latest/download/system.json
+   ```text
+   https://github.com/Hegumile/trauma-team/releases/latest/download/system.json
+   ```
 
-Créer un nouveau monde avec le système « Trauma Team — Ligne rouge ». Le menu se lance à la connexion du MJ. Dice So Nice est une dépendance déclarée, activée automatiquement dans ce nouveau monde. Les dés CRPQWL jaunes du MJ de Cyberpunk 2070 sont appliqués une fois par utilisateur. Leur personnalisation ultérieure reste disponible.
+3. Accepte l’installation de **Dice So Nice** si Foundry te la propose.
+4. Crée un nouveau monde avec **Trauma Team — Ligne rouge**. Laisse le canevas activé et connecte-toi comme **MJ**. Le menu s’ouvre automatiquement. Choisis **Nouvelle partie**.
 
-Le système contient les six agents, les portraits casqués et sans casque, les clients, les armes et implants, les règles de jets et dégâts, les scènes tactiques, les niveaux procéduraux, le bullet hell, les soins par réflexe et timing, la carte de dispatch, les musiques et sons locaux, l’éditeur de dialogues, de missions et de niveaux.
+> [!TIP]
+> Pour apprivoiser le moniteur avant de décoller, lance **Test des soins** depuis l’accueil. Le profil **Détente** indique le bon module et te laisse le temps de choisir.
 
-Les contrats, dialogues et médias enregistrés dans Cyberpunk 2070 au 15 décembre 2026 sont intégrés comme configuration initiale. Un nouveau monde commence une nouvelle partie. Les scènes et acteurs des missions sont générés par le système. Les journaux, comptes et scènes de JDR étrangers au jeu solo ne sont pas inclus.
+## Compose ton équipe
 
-## Développement
+| <img src="solo/assets/portraits/rook-secours.png" width="115" alt="Rook"> | <img src="solo/assets/portraits/suture-secours.png" width="115" alt="Suture"> | <img src="solo/assets/portraits/echo-secours.png" width="115" alt="Echo"> | <img src="solo/assets/portraits/patch-secours.png" width="115" alt="Patch"> | <img src="solo/assets/portraits/fuse-secours.png" width="115" alt="Fuse"> | <img src="solo/assets/portraits/kite-secours.png" width="115" alt="Kite"> |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| **Rook** | **Suture** | **Echo** | **Patch** | **Fuse** | **Kite** |
+| Assaut | Médecin | Éclaireuse | Secours mobile | Appui lourd | Infiltration |
 
-Les sources JavaScript sont incluses. Le moteur amont est dérivé de Cyberpunk RED CORE v0.89.1-v14.359.4, Project Red Team et port v14 El1xio, sous GPL v3. Voir UPSTREAM.md et les notices conservées dans les sources. Les marques et médias conservent leurs droits respectifs. Le texte GPL couvre le code, sans relicencier les médias.
+Choisis trois agents au dispatch. **Suture et Patch** peuvent stabiliser le patient sur place et arrêter le compte à rebours. Après chaque sortie, dépense tes primes à [l’armurerie](solo/README.md#armurerie-du-dispatch) et répartis les équipements entre les agents.
 
-Créer un tag correspondant à la version du manifest pour publier les deux fichiers system.json et trauma-team.zip avec GitHub Actions.
+## Du décollage au débriefing
+
+| Phase | Objectif | Commandes |
+| --- | --- | --- |
+| **Approche** | Pilote la Navi entre les appareils cerclés d’orange. | Flèches, `ZQSD` ou clic |
+| **Intervention** | Repère le client, utilise les couverts et ouvre un chemin de repli. | `1` `2` `3` pour sélectionner, `M` pour bouger, `T` pour tirer, `R` pour recharger |
+| **Extraction** | Porte le patient jusqu’à la zone verte. | **Embarquer le patient** |
+| **Transit médical** | Sélectionne le module demandé et déclenche l’impulsion dans la zone verte. | `1` `2` `3` puis `Espace` |
+
+Le débriefing calcule ta prime et reprend le récit. Pour écrire ta propre campagne, relie les [dialogues à embranchements](solo/README.md#créer-un-récit) à tes [niveaux et contrats](solo/README.md#créer-un-niveau-et-un-contrat).
+
+<details>
+<summary><strong>Installation locale et développement</strong></summary>
+
+La branche <code>main</code> contient les évolutions en cours. Le manifeste ci-dessus installe la dernière version publiée, qui peut différer de cette présentation.
+
+Pour essayer les sources, place le dépôt dans <code>Data/systems/trauma-team</code> et vérifie que <a href="system.json">system.json</a> se trouve à la racine de ce dossier. Redémarre Foundry et crée un monde de test. Le manifeste indique Foundry 14.359 comme version minimale. Le projet est développé sur 14.366.
+
+Avec Node.js 22, lance les tests à la racine du dépôt.
+
+```sh
+node --test solo/tests/*.test.mjs
+```
+
+Le [workflow de publication](.github/workflows/release.yml) produit `system.json` et `trauma-team.zip` à partir d’un tag `v…` correspondant à la version et à l’URL de téléchargement du manifeste.
+
+</details>
+
+## Crédits et licence
+
+**Guilhem** · Trauma Team — Ligne rouge<br>
+**The Project Red Team** · Cyberpunk RED CORE<br>
+**El1xio** · Portage Foundry VTT 14
+
+Le moteur intégré dérive de [Cyberpunk RED CORE v0.89.1-v14.359.4](UPSTREAM.md). Le code est sous [GPL v3](LICENSE). Les marques, illustrations, musiques et sons restent soumis aux droits de leurs titulaires respectifs. Voir les [crédits des médias](solo/README.md#visuels).

@@ -1,14 +1,12 @@
-# Trauma Team — Ligne rouge
+# Trauma Team — Ligne rouge · Guide de terrain
 
-Jeu solo en français pour Foundry VTT 14 et le système **Cyberpunk RED – CORE** (`trauma-team`). Le dossier du module contient le jeu, ses visuels et une campagne d’exemple. Une connexion à un service externe est inutile.
+[Retour à l’accueil](../README.md) · [Installation](../README.md#installation) · [Armurerie](#armurerie-du-dispatch) · [Éditeur narratif](#créer-un-récit)
 
 ## Installation et lancement
 
-1. Place le dossier `trauma-ligne-rouge` dans le dossier utilisateur `Data/modules`. Le manifeste doit se trouver à l’emplacement `Data/systems/trauma-team/solo/module.json`.
-2. Relance Foundry si le serveur était déjà ouvert. Dans un monde Cyberpunk RED, active **Trauma Team — Ligne rouge** une fois dans **Gérer les modules**.
-3. En tant que MJ, clique sur **Trauma Team** en bas à gauche. Le menu s’ouvre sur **Nouvelle partie**, **Reprendre la partie** et **Éditeur narratif** selon la sauvegarde disponible.
+Installe le système autonome **Trauma Team — Ligne rouge** puis connecte-toi comme MJ dans un nouveau monde. Le menu s’ouvre automatiquement. Utilise le bouton **Trauma Team** pour le rouvrir, reprendre ta partie ou lancer l’éditeur narratif.
 
-Le lanceur attend ton clic. À l’atterrissage, le jeu affiche automatiquement une scène Foundry avec des murs, des couverts, un point d’extraction et les jetons de la mission. Le canevas doit être activé. Retourner au menu, quitter ou embarquer le patient restaure la scène précédente.
+À l’atterrissage, le jeu affiche automatiquement une scène Foundry avec des murs, des couverts, un point d’extraction et les jetons de la mission. Le canevas doit être activé. Retourner au menu, quitter ou embarquer le patient restaure la scène précédente.
 
 Foundry conserve en interne les acteurs RED, les blessures, les munitions et l’ablation de la mission. Le terminal solo masque les commandes et les fiches de personnage.
 
@@ -42,7 +40,7 @@ Les tirs reprennent le fichier `long-gun-shot-fx.wav` utilisé dans le monde Cyb
 
 ## Référence de règles
 
-Dans Cyberpunk 2070, ouvre le journal **Règles**, page **Livre de Règles**. Les numéros ci-dessous sont ceux imprimés dans le livre.
+Les pages indiquées renvoient au livre de règles de Cyberpunk RED.
 
 | Élément | Pages du livre |
 | --- | --- |
