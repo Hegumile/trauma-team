@@ -1,5 +1,5 @@
-import { CREW, mapWidth, mapHeight, point, indexOf, units, visibleCells, blocks, neighbors, facingBetween, clientPortrait } from "./game.mjs";
-import { ID, HP, roster, weaponOf, alignWeaponTable, readSheet, reloadWeapon, buildAttack, applyDamage, stabilizePatient } from "./cpr.mjs";
+import { resizeNavi, CREW, mapWidth, mapHeight, point, indexOf, units, visibleCells, occupiedByNavi, blocks, neighbors, facingBetween, clientPortrait } from "./game.mjs";
+import { applyKit, ID, HP, roster, weaponOf, alignWeaponTable, readSheet, reloadWeapon, buildAttack, applyDamage, stabilizePatient } from "./cpr.mjs";
 
 import { tracer, wound, stain } from "./effects.mjs";
 
@@ -7,6 +7,7 @@ export { ID };
 const GRID = 96;
 const ART_VERSION = 4;
 const SCALE = 0.56;
+const panelWidth = () => Math.min(350, window.innerWidth * 0.42);
 function center(pos, t) {
   const { x, y } = point(pos,t);
   return { x: (x + 0.5) * GRID, y: (y + 0.5) * GRID };
@@ -86,6 +87,13 @@ function paintFacing() {
   return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }
 
+// The grid reserves whole cells around the 1.5 × 3.5 token.
+const NAVI_SCALE = 1.5;
+
+export function naviBounds(gun) {
+  return { x:(gun.x+0.25)*GRID, y:(gun.y+0.25)*GRID, width:1.5, height:3.5 };
+}
+
 export class NativeScene {
   constructor({ step, shot }) {
     this.step = step;
@@ -105,12 +113,13 @@ export class NativeScene {
   async prepare(run, contract) {
     const current = this.parked;
     const tactical = run.tactical;
+    resizeNavi(tactical);
     this.tactical = tactical;
     if (!tactical.terrainVersion) {
       for (const unit of units(tactical)) if (tactical.cells[unit.pos] === "c") tactical.cells[unit.pos] = ".";
       tactical.terrainVersion = 1;
     }
-    const members = [...units(tactical), { id: "client", name: contract.client, pos: tactical.patient }];
+    const members = [...units(tactical), ...(tactical.navi ? [tactical.navi] : []), { id: "client", name: contract.client, pos: tactical.patient }];
     if (current?.getFlag(ID, "operation") === run.operation && current.getFlag(ID, "actorSheets") &&
         members.every(unit => current.tokens.some(token => token.getFlag(ID, "unit") === unit.id && token.actor))) {
       if (current.getFlag(ID, "terrainVersion") !== ART_VERSION) await this.upgradeTerrain(current, tactical, contract);
@@ -119,6 +128,12 @@ export class NativeScene {
     const actors = await roster(tactical, contract);
     const tokens = members.map(unit => {
       const actor = actors.get(unit.id === "client" ? "client-" + contract.id : unit.id);
+      if (unit === tactical.navi) return {
+        name: actor.name, actorId: actor.id, actorLink: false, disposition: 1,
+        ...naviBounds(unit),
+        lockRotation: true, texture: { src: actor.img, fit: "contain", scaleX: NAVI_SCALE, scaleY: NAVI_SCALE },
+        flags: { [ID]: { unit: unit.id } }, displayName: CONST.TOKEN_DISPLAY_MODES.HOVER
+      };
       const { x, y } = point(unit.pos,tactical);
       return {
         name: actor.name, actorId: actor.id, actorLink: false, x: x * GRID, y: y * GRID,
@@ -173,7 +188,7 @@ export class NativeScene {
     if (drawings.length) await scene.deleteEmbeddedDocuments("Drawing", drawings.map(item => item.id));
     await scene.createEmbeddedDocuments("Wall", wallData);
     await scene.createEmbeddedDocuments("Tile", tileData);
-    await scene.updateEmbeddedDocuments("Token", scene.tokens.map(token => ({
+    await scene.updateEmbeddedDocuments("Token", scene.tokens.filter(token => token.getFlag(ID, "unit") !== "navi").map(token => ({
       _id: token.id, "texture.src": topTexture(token.texture.src, token.getFlag(ID, "unit")),
       "texture.scaleX": SCALE, "texture.scaleY": SCALE, lockRotation: false
     })));
@@ -187,6 +202,7 @@ export class NativeScene {
       const unit = units(t).find(entry => entry.id === token.getFlag(ID, "unit"));
       if (!unit) continue;
       const actor = token.actor;
+      if (unit.kit && !token.actorLink) await applyKit(actor, unit.kit);
       const hp = actor.system.derivedStats.hp;
       const item = weaponOf(actor);
       if (t.sheetModel === 1) {
@@ -206,6 +222,10 @@ export class NativeScene {
       const actor = this.token(unit.id)?.actor;
       if (actor) readSheet(unit, actor);
     }
+    if (tactical.navi) {
+      const actor = this.token(tactical.navi.id)?.actor;
+      if (actor) readSheet(tactical.navi, actor);
+    }
     tactical.sheetModel = 1;
   }
 
@@ -220,6 +240,14 @@ export class NativeScene {
     for (const token of this.scene.tokens) {
       const id = token.getFlag(ID, "unit");
       if (!id) continue;
+      if (id === t.navi?.id) {
+        const bounds = naviBounds(t.navi);
+        if (Object.keys(bounds).some(key => token[key] !== bounds[key]) ||
+            token.texture.scaleX !== NAVI_SCALE || token.texture.scaleY !== NAVI_SCALE) {
+          update.push({ _id:token.id, ...bounds, "texture.scaleX": NAVI_SCALE, "texture.scaleY": NAVI_SCALE });
+        }
+        continue;
+      }
       const unit = units(t).find(item => item.id === id);
       const { x, y } = point(unit?.pos ?? carrier?.pos ?? t.patient,t);
       const hidden = unit ? unit.hp <= 0 || (unit.enemy && !visible.has(unit.pos)) : !t.found || Boolean(carrier);
@@ -234,7 +262,7 @@ export class NativeScene {
           "texture.anchorX": anchor.x, "texture.anchorY": anchor.y, "texture.src": src });
       }
     }
-    if (update.length) await this.scene.updateEmbeddedDocuments("Token", update);
+    if (update.length) await this.scene.updateEmbeddedDocuments("Token", update, { showRuler: false });
     return this.scene;
   }
 
@@ -250,7 +278,10 @@ export class NativeScene {
     const t = run.tactical;
     const combatForScene = doc => doc.scene?.id === this.scene.id && doc.getFlag(ID, "operation") === run.operation;
     let combat = game.combats.find(combatForScene);
-    if (!t.order) return;
+    if (!t.order) {
+      if (combat) await combat.delete();
+      return;
+    }
     if (combat && !combat.getFlag(ID, "ruleOrder")) {
       await combat.delete();
       combat = null;
@@ -292,9 +323,14 @@ export class NativeScene {
     }
     if (canvas.scene?.id !== scene.id) {
       await scene.view();
-      canvas.tokens.releaseAll();
-      if (canvas.scene?.id !== scene.id) throw new Error("La scène de mission n’a pas pu être affichée.");
     }
+    const deadline = performance.now() + 30000;
+    while (!canvas.ready || canvas.scene?.id !== scene.id) {
+      if (performance.now() >= deadline) throw new Error("La scène de mission n’a pas pu être affichée.");
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    canvas.tokens.releaseAll();
+    this.mark(run.tactical, [], [], []);
   }
 
   fit(t, { immediate = false, force = false } = {}) {
@@ -304,19 +340,84 @@ export class NativeScene {
     const centers = party.map(unit => center(unit.pos,t));
     const x = (Math.min(...centers.map(p => p.x)) + Math.max(...centers.map(p => p.x))) / 2;
     const y = (Math.min(...centers.map(p => p.y)) + Math.max(...centers.map(p => p.y))) / 2;
-    const fov = [...visibleCells(t)].map(pos => center(pos,t));
+    const fov = [...visibleCells(t, false)].map(pos => center(pos,t));
     const spanX = Math.max(...fov.map(p => Math.abs(p.x - x)), GRID) + GRID;
     const spanY = Math.max(...fov.map(p => Math.abs(p.y - y)), GRID) + GRID;
-    const panel = Math.min(350, window.innerWidth * 0.42);
+    const panel = panelWidth();
     const horizontal = window.innerWidth - panel;
     const vertical = Math.max(100, window.innerHeight - 80);
-    const scale = Math.max(0.055, Math.min(1.48, horizontal / (2 * spanX), vertical / (2 * spanY)));
+    const scale = Math.max(canvas.dimensions.scale.min, 0.055, Math.min(1.48, horizontal / (2 * spanX), vertical / (2 * spanY)));
     const current = this.camera;
     if (!force && current?.scene === this.scene.id && current.x === x && current.y === y && current.scale === scale) return;
+    this.stopScroll();
     this.camera = { scene: this.scene.id, x, y, scale };
     const position = { x: x + panel / (2 * scale), y: y - 31 / scale, scale };
     if (immediate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) canvas.pan(position);
-    else void canvas.animatePan({ ...position, duration: 230 });
+    else {
+      const camera = this.camera;
+      camera.moving = true;
+      void canvas.animatePan({ ...position, duration: 230 }).finally(() => { camera.moving = false; });
+    }
+  }
+
+  focusAction(t) {
+    this.stopScroll();
+    if (this.camera?.manual) this.fit(t, { immediate: true, force: true });
+  }
+
+  browse(dx, dy, zoom = 1) {
+    const view = this.camera;
+    if (!view || view.moving || view.scene !== canvas.scene?.id || !canvas.ready) return false;
+    const { pivot, scale: current } = canvas.stage;
+    const panel = panelWidth();
+    const width = mapWidth(this.tactical) * GRID, height = mapHeight(this.tactical) * GRID;
+    const minimum = Math.max(canvas.dimensions.scale.min,
+      Math.min((window.innerWidth - panel) / width, (window.innerHeight - 62) / height));
+    const scale = Math.min(view.scale, Math.max(minimum, current.x * zoom));
+    // Keep the center of the unobstructed map fixed while zooming.
+    const x = Math.max(0, Math.min(width, pivot.x + (dx - panel / 2) / current.x)) + panel / (2 * scale);
+    const y = Math.max(0, Math.min(height, pivot.y + (dy + 31) / current.x)) - 31 / scale;
+    if (Math.abs(x - pivot.x) < 0.001 && Math.abs(y - pivot.y) < 0.001 && scale === current.x) return false;
+    view.manual = true;
+    canvas.pan({ x, y, scale });
+    return true;
+  }
+
+  stopScroll() {
+    if (this.scrollFrame != null) cancelAnimationFrame(this.scrollFrame);
+    this.scrollFrame = null;
+  }
+
+  scrollAt(clientX, clientY) {
+    const edge = (pos, size) => Math.max(0, 1 - (size - pos) / 36) - Math.max(0, 1 - pos / 36);
+    const dx = edge(clientX, window.innerWidth);
+    const dy = edge(clientY - 62, window.innerHeight - 62);
+    if (!dx && !dy) return this.stopScroll();
+    const speed = 600 / Math.max(1, Math.hypot(dx, dy));
+    this.velocity = { x: dx * speed, y: dy * speed };
+    if (this.scrollFrame != null) return;
+    let last = performance.now();
+    const tick = now => {
+      const dt = Math.max(0, Math.min(50, now - last)) / 1000;
+      last = now;
+      this.scrollFrame = null;
+      if (!document.hasFocus() || document.hidden) return;
+      if (!dt || this.browse(this.velocity.x * dt, this.velocity.y * dt)) {
+        this.scrollFrame = requestAnimationFrame(tick);
+      }
+    };
+    this.scrollFrame = requestAnimationFrame(tick);
+  }
+
+  agentsInBox(t, start, end) {
+    const a = canvas.canvasCoordinatesFromClient(start);
+    const b = canvas.canvasCoordinatesFromClient(end);
+    return t.team.filter(unit => {
+      const token = this.token(unit.id);
+      const { x, y } = token ? spriteCenter(unit, token, t) : center(unit.pos, t);
+      return unit.hp > 0 && x >= Math.min(a.x, b.x) && x <= Math.max(a.x, b.x)
+        && y >= Math.min(a.y, b.y) && y <= Math.max(a.y, b.y);
+    });
   }
 
   cellAt(clientX, clientY) {
@@ -332,7 +433,7 @@ export class NativeScene {
     return !this.token(attacker.id)?.object?.checkCollision(center(target.pos,this.tactical), { origin: center(attacker.pos,this.tactical), type: "sight" });
   }
 
-  mark(t, member, movement, targets) {
+  mark(t, party, movement, targets) {
     if (!this.scene || canvas.scene?.id !== this.scene.id || !canvas.ready) return;
     if (!this.graphics || this.graphics.destroyed || !this.graphics.parent) {
       this.graphics = new PIXI.Graphics();
@@ -346,16 +447,29 @@ export class NativeScene {
       graphic.beginFill(color, alpha).drawRect(x * GRID + inset, y * GRID + inset, GRID - inset * 2, GRID - inset * 2).endFill();
     };
     for (const [pos, tile] of t.cells.entries()) {
-      if (tile === "#") fill(pos, 0x09131b, 1);
-      else if (!seen.has(pos)) fill(pos, 0x09131b, 0.84);
+      if (tile === "#" || !seen.has(pos)) fill(pos, 0x09131b, 1);
       else if (!visible.has(pos)) fill(pos, 0x09131b, 0.54);
     }
     for (const pos of t.stains ?? []) if (visible.has(pos)) stain(graphic, center(pos,t));
     for (const pos of movement) fill(pos, 0x67d9f0, 0.09, 1);
-    fill(t.exit, 0x45dc9d, 0.43, 3);
-    for (const pos of neighbors(t.exit,t)) if (!blocks(t.cells[pos])) fill(pos, 0x45dc9d, 0.24, 3);
-    if (member) {
-      const p = center(member.pos,t);
+    if (seen.has(t.exit)) {
+      fill(t.exit, 0x45dc9d, 0.43, 3);
+      for (const pos of neighbors(t.exit,t)) {
+        if (seen.has(pos) && !blocks(t.cells[pos]) && !occupiedByNavi(t, pos)) fill(pos, 0x45dc9d, 0.24, 3);
+      }
+    }
+    if (t.navi) {
+      const {x,y} = center(t.navi.pos,t);
+      const angle = (t.navi.rotation ?? 90) * Math.PI / 180;
+      const tipX = x + Math.sin(angle) * GRID * 0.48;
+      const tipY = y - Math.cos(angle) * GRID * 0.48;
+      graphic.lineStyle(12, 0x101c24).moveTo(x,y).lineTo(tipX,tipY);
+      graphic.lineStyle(5, 0xb5c6cf).moveTo(x,y).lineTo(tipX,tipY);
+      graphic.lineStyle(3, 0x101c24).beginFill(0x536571).drawCircle(x,y,16).endFill();
+      graphic.lineStyle(0).beginFill(0x45dc9d).drawCircle(x,y,6).endFill();
+    }
+    for (const agent of party) {
+      const p = center(agent.pos,t);
       graphic.lineStyle(2, 0x80eaf7, 0.65).drawRect(p.x - GRID / 2 + 3, p.y - GRID / 2 + 3, GRID - 6, GRID - 6).lineStyle(0);
     }
     for (const unit of targets) fill(unit.pos, 0xfa5276, 0.38, 3);
@@ -384,13 +498,15 @@ export class NativeScene {
   }
 
   async restore() {
+    this.stopScroll();
     this.camera = null;
-    if (this.graphics && !this.graphics.destroyed) this.graphics.destroy();
-    this.graphics = null;
     if (!canvas.scene?.getFlag(ID, "owner")) return;
     const original = game.scenes.get(this.previous) ?? game.scenes.active;
     if (original && original.id !== canvas.scene.id) await original.view();
     else if (this.originalViewKnown) await canvas.scene.unview();
+    else return;
+    if (this.graphics && !this.graphics.destroyed) this.graphics.destroy();
+    this.graphics = null;
   }
 
   async reload(unit) {
@@ -415,7 +531,7 @@ export class NativeScene {
     const crewVision = unit.enemy ? visibleCells(t) : null;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       this.step();
-      await token.update({ ...points.at(-1), rotation }, { animate: false });
+      await token.update({ ...points.at(-1), rotation }, { animate: false, showRuler: false });
       unit.rotation = rotation;
       return;
     }
@@ -453,27 +569,34 @@ export class NativeScene {
   }
 
   stabilize(medic) {
-    return stabilizePatient(this.token(medic.id).actor, this.token("client").actor);
+    return stabilizePatient(this.token(medic.id).actor, this.token("client").actor, medic.kit?.bonus.care);
   }
 
   async strike(t, attacker, target, aimed, evade) {
     const source = this.token(attacker.id), victim = this.token(target.id);
-    const { x, y } = point(attacker.pos,t);
-    const rotation = facingBetween(attacker.pos,target.pos,t);
-    const anchor = anchors(t, attacker, rotation);
-    const changedFacing = source.rotation !== rotation;
-    await source.update({ x: x * GRID, y: y * GRID, rotation,
-      "texture.anchorX": anchor.x, "texture.anchorY": anchor.y }, { animate: false });
-    if (changedFacing) await paintFacing();
-    attacker.rotation = rotation;
+    const turret = attacker === t.navi;
+    if (!turret) {
+      const { x, y } = point(attacker.pos,t);
+      const rotation = facingBetween(attacker.pos,target.pos,t);
+      const anchor = anchors(t, attacker, rotation);
+      const changedFacing = source.rotation !== rotation;
+      await source.update({ x: x * GRID, y: y * GRID, rotation,
+        "texture.anchorX": anchor.x, "texture.anchorY": anchor.y }, { animate: false });
+      if (changedFacing) await paintFacing();
+      attacker.rotation = rotation;
+    }
+    if (turret) {
+      attacker.rotation = facingBetween(attacker.pos,target.pos,t);
+      this.mark(t, [], [], []);
+    }
     const meters = this.scene.grid.measurePath([
-      { x: source.x + GRID / 2, y: source.y + GRID / 2 }, { x: victim.x + GRID / 2, y: victim.y + GRID / 2 }
+      center(attacker.pos,t), { x: victim.x + GRID / 2, y: victim.y + GRID / 2 }
     ]).distance;
-    const result = await buildAttack(source, victim, meters, aimed, evade, attacker.enemy, target.enemy);
+    const result = await buildAttack(source, victim, meters, aimed, evade, attacker.enemy, target.enemy, attacker.kit);
     if (!result) return null;
     const shown = canvas.scene?.id === this.scene.id;
-    if (shown) await tracer(spriteCenter(attacker,source,t), spriteCenter(target,victim,t), Boolean(result.damage), result.burst,
-      () => this.shot(result.burst));
+    if (shown) await tracer(turret ? center(attacker.pos,t) : spriteCenter(attacker,source,t), spriteCenter(target,victim,t), Boolean(result.damage), result.burst,
+      () => this.shot(result.burst, turret ? "turret" : weaponOf(source.actor)?.system.weaponType));
     if (result.damage) await applyDamage(source, victim, result.attackType, result.damage);
     const before = target.hp;
     readSheet(attacker, source.actor);

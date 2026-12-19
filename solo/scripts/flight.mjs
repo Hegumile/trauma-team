@@ -4,38 +4,51 @@ const SIZE = {width: 860, height: 480};
 const SHIP_HEIGHT = 96;
 const movement = new Map(Object.entries({
   ArrowLeft:[-1,0], q:[-1,0], a:[-1,0], ArrowRight:[1,0], d:[1,0],
-  ArrowUp:[0,-1], z:[0,-1], w:[0,-1], ArrowDown:[0,1], s:[0,1], " ":[0,0]
+  ArrowUp:[0,-1], z:[0,-1], w:[0,-1], ArrowDown:[0,1], s:[0,1]
 }));
 const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
 const near = (a,b,radius) => (a.x-b.x)**2+(a.y-b.y)**2 < radius**2;
 
+export const flightDefaults = Object.freeze({
+  speed:175, inertia:160, traffic:100, density:100, brightness:65,
+  collisions:true, debug:false
+});
+const types = [
+  {kind:"drone",radius:20},
+  {kind:"cargo",radius:30},
+  {kind:"patrol",radius:24}
+];
+const shipRadius=15;
+
 export class FlightGame {
-  constructor(contract, seed, image, finish) {
+  constructor(contract, seed, image, finish, settings={...flightDefaults}) {
     this.tier = difficulty(contract);
     this.delay = [18,23,28][this.tier-1];
     this.hull = 5;
     this.hits = 0;
     this.roll = rng(seed);
-    this.ship = { x:430,y:390 };
-    this.drones = [];
-    this.shots = [];
-    this.fire = [];
+    this.ship = { x:430,y:390,vx:0,vy:0 };
+    this.obstacles = [];
     this.keys = new Set();
     this.time = 0;
-    this.nextWave = 1;
+    this.nextWave = 0.6;
+    this.randomLane = false;
+    this.settings = settings;
+    this.city = new Image();
+    this.city.src = new URL("../assets/night-city-flight.png",import.meta.url);
     this.sprite = new Image();
     this.sprite.src = image;
     this.finish = finish;
     this.keyDown = event => {
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-      if (!movement.has(key) || event.target.closest("button,input,textarea,select") || !this.canvas?.isConnected) return;
+      if (this.paused || !movement.has(key) || event.target.closest("button,input,textarea,select") || !this.canvas?.isConnected) return;
       this.pointer = null;
       this.keys.add(key);
       event.preventDefault();
       event.stopPropagation();
     };
     this.keyUp = event => this.keys.delete(event.key.length===1 ? event.key.toLowerCase() : event.key);
-    this.blur = () => {this.keys.clear();this.pointerDown=false;};
+    this.blur = () => {this.keys.clear();this.pointer=null;};
     window.addEventListener("keydown",this.keyDown,true);
     window.addEventListener("keyup",this.keyUp,true);
     window.addEventListener("blur",this.blur);
@@ -52,16 +65,18 @@ export class FlightGame {
       const r=canvas.getBoundingClientRect();
       this.pointer={x:(event.clientX-r.left)*SIZE.width/r.width,y:(event.clientY-r.top)*SIZE.height/r.height};
     };
-    canvas.addEventListener("pointermove",aim);
+    canvas.addEventListener("pointermove",event=>{
+      if(event.pointerId===this.pointerId && !this.paused) aim(event);
+    });
     canvas.addEventListener("pointerdown",event=>{
+      if(this.paused || !event.isPrimary || event.button!==0)return;
       canvas.focus();
       canvas.setPointerCapture(event.pointerId);
-      this.pointerDown=true;
+      this.pointerId=event.pointerId;
+      this.keys.clear();
       aim(event);
     });
-    for(const type of ["pointerup","pointercancel","lostpointercapture"]) {
-      canvas.addEventListener(type,()=>{this.pointerDown=false;});
-    }
+    canvas.addEventListener("lostpointercapture",()=>{this.pointerId=null;});
     this.draw();
     canvas.focus({preventScroll:true});
   }
@@ -76,7 +91,7 @@ export class FlightGame {
   tick = now => {
     const dt=Math.min(0.04,(now-(this.last??now))/1000);
     this.last=now;
-    if(this.canvas?.isConnected && !document.hidden) {
+    if(this.canvas?.isConnected && !this.paused && !document.hidden) {
       this.step(dt);
       this.draw();
       if(this.hull<=0 || this.time>=this.delay) {
@@ -88,96 +103,161 @@ export class FlightGame {
     this.frame=requestAnimationFrame(this.tick);
   };
 
+  pause(value) {
+    this.paused=value;
+    this.blur();
+    this.pointerId=null;
+    this.last=undefined;
+    if(!value)this.canvas?.focus({preventScroll:true});
+  }
+
+  steer(dt) {
+    const {ship,pointer,settings}=this;
+    let dx=0,dy=0;
+    for(const key of this.keys){
+      const [x,y]=movement.get(key);
+      dx+=x;dy+=y;
+    }
+    if(pointer){dx=pointer.x-ship.x;dy=pointer.y-ship.y;}
+    const distance=Math.hypot(dx,dy);
+    const tau=settings.inertia/1000;
+    // Slow down on approach so the pointer target doesn't cause oscillation.
+    const speed=pointer?Math.min(settings.speed,distance/(2*tau)):settings.speed;
+    const response=1-Math.exp(-dt/tau);
+    for(const [axis,delta,margin] of [["x",dx,25],["y",dy,SHIP_HEIGHT/2]]){
+      const v="v"+axis;
+      const target=distance?speed*delta/distance:0;
+      ship[v]+=(target-ship[v])*response;
+      const next=ship[axis]+ship[v]*dt;
+      ship[axis]=clamp(next,margin,axis==="x"?SIZE.width-margin:SIZE.height-margin);
+      if(next!==ship[axis])ship[v]=0;
+    }
+  }
+
+  spawnTraffic() {
+    // At most two occupied lanes out of five. Keep each formation parallel.
+    const laneWidth=SIZE.width/5;
+    const alignWithShip=!this.randomLane;
+    const lane=alignWithShip?Math.floor(this.ship.x/laneWidth):this.roll(5);
+    this.randomLane=!this.randomLane;
+    const lanes=[lane];
+    if(this.roll(100)<this.tier*23)lanes.push((lane+2+this.roll(2))%5);
+    for(const index of lanes){
+      const center=index===lane && alignWithShip ? this.ship.x : (index+0.5)*laneWidth;
+      this.obstacles.push({...types[this.roll(types.length)],
+        x:clamp(center+this.roll(51)-25,40,SIZE.width-40),y:-40});
+    }
+  }
+
   step(dt) {
     this.time+=dt;
-    let dx=0,dy=0;
-    for(const key of this.keys){const [x,y]=movement.get(key);dx+=x;dy+=y;}
-    const {ship,pointer}=this;
-    if(pointer){dx=pointer.x-ship.x;dy=pointer.y-ship.y;}
-    const magnitude=Math.hypot(dx,dy);
-    if(magnitude){
-      const step=pointer?Math.min(magnitude,440*dt):280*dt;
-      ship.x=clamp(ship.x+step*dx/magnitude,23,SIZE.width-23);
-      ship.y=clamp(ship.y+step*dy/magnitude,70,SIZE.height-SHIP_HEIGHT/2);
+    this.steer(dt);
+    const speed=(92+this.tier*12)*this.settings.traffic/100;
+    this.nextWave-=dt*this.settings.density/100;
+    if(this.nextWave<=0 && this.time+(this.ship.y+40)/speed<this.delay+1){
+      this.spawnTraffic();
+      this.nextWave=3.25-this.tier*0.35;
     }
-    if(this.time>=this.nextWave){
-      const spread=2+this.tier;
-      for(let i=0;i<spread;i++) this.drones.push({
-        x:(i+0.65+this.roll(50)/100)*SIZE.width/spread,
-        y:-15-i*7, fireAt:this.time+0.55+i*0.17, phase:this.roll(100)/20,
-        speed:43+this.roll(34)+this.tier*9
-      });
-      this.nextWave+=3.8-this.tier*0.47;
-    }
-    if((this.keys.has(" ") || this.pointerDown) && this.time >= (this.nextShot??0)){
-      this.fire.push({x:ship.x,y:ship.y-SHIP_HEIGHT/2});
-      this.nextShot=this.time+0.14;
-    }
-    for(const drone of this.drones){
-      drone.y+=drone.speed*dt;
-      drone.x+=Math.sin(this.time*2+drone.phase)*32*dt;
-      if(this.time < drone.fireAt || drone.y<0)continue;
-      drone.fireAt=this.time+1.9-this.tier*0.22+this.roll(80)/100;
-      const aim=Math.atan2(ship.y-drone.y,ship.x-drone.x);
-      for(let i=-this.tier;i<=this.tier;i++){
-        const angle=aim+i*0.19,speed=130+this.tier*34;
-        this.shots.push({x:drone.x,y:drone.y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed});
-      }
-    }
-    for(const shot of this.shots){
-      shot.x+=shot.vx*dt;shot.y+=shot.vy*dt;
-      if(this.time>=(this.safeUntil??0) && near(shot,ship,13)){
-        shot.dead=true;
-        this.safeUntil=this.time+0.8;
+    for(const obstacle of this.obstacles){
+      obstacle.y+=speed*dt;
+      if(this.settings.collisions && this.time>=(this.safeUntil??0)
+        && near(obstacle,this.ship,obstacle.radius+shipRadius)){
+        obstacle.dead=true;
+        this.safeUntil=this.time+1.5;
         this.hits++;
         this.hull--;
       }
     }
-    for(const shot of this.fire){
-      shot.y-=540*dt;
-      const target=this.drones.find(drone=>!drone.dead && near(shot,drone,18));
-      if(target){target.dead=true;shot.dead=true;}
-    }
-    this.drones=this.drones.filter(drone=>!drone.dead && drone.y<SIZE.height+24);
-    this.fire=this.fire.filter(shot=>!shot.dead && shot.y>-10);
-    this.shots=this.shots.filter(shot=>!shot.dead && shot.x>-12 && shot.x<SIZE.width+12 && shot.y>-12 && shot.y<SIZE.height+12);
+    this.obstacles=this.obstacles.filter(o=>!o.dead && o.y<SIZE.height+44);
   }
 
   draw() {
-    const g=this.g;
+    const {g,city,ship,settings}=this;
     if(!g)return;
     const {width,height}=SIZE;
-    g.clearRect(0,0,width,height);
-    g.fillStyle="#071723bb";g.fillRect(0,0,width,height);
-    g.strokeStyle="#65d5e12e";g.lineWidth=1;
-    for(let i=0;i<height;i+=38){
-      const y=(i+this.time*96)%height;
-      g.beginPath();g.moveTo(0,y);g.lineTo(width,y);g.stroke();
+    g.fillStyle="#06121f";
+    g.fillRect(0,0,width,height);
+    if(city.naturalWidth){
+      const h=width*city.naturalHeight/city.naturalWidth;
+      g.globalAlpha=settings.brightness/100;
+      g.drawImage(city,0,(height-h)*(1-Math.min(this.time/this.delay,1)),width,h);
+      g.globalAlpha=1;
     }
-    for(const drone of this.drones){
-      g.fillStyle="#ff5c73";g.beginPath();g.moveTo(drone.x,drone.y+13);
-      g.lineTo(drone.x-15,drone.y-7);g.lineTo(drone.x+15,drone.y-7);g.fill();
-      g.fillStyle="#ffdfb4";g.fillRect(drone.x-3,drone.y-3,6,6);
+    for(const obstacle of this.obstacles)drawTraffic(g,obstacle,this.time);
+    g.save();
+    g.translate(ship.x,ship.y);
+    g.rotate(ship.vx/settings.speed*0.19);
+    g.shadowColor=this.time<this.safeUntil?"#ff6749":"#53ffe2";
+    g.shadowBlur=12;
+    if(this.time<this.safeUntil)g.globalAlpha=0.65+0.3*Math.sin(this.time*22);
+    if(this.sprite.naturalWidth){
+      const w=SHIP_HEIGHT*this.sprite.naturalWidth/this.sprite.naturalHeight;
+      g.drawImage(this.sprite,-w/2,-SHIP_HEIGHT/2,w,SHIP_HEIGHT);
+    }else{
+      g.fillStyle="#92ffde";g.fillRect(-18,-35,36,70);
     }
-    for(const shot of this.shots){
-      g.fillStyle="#ff7059";g.beginPath();g.arc(shot.x,shot.y,4.7,0,Math.PI*2);g.fill();
-      g.fillStyle="#ffe2a3";g.beginPath();g.arc(shot.x,shot.y,2,0,Math.PI*2);g.fill();
-    }
-    g.fillStyle="#92ffde";
-    for(const shot of this.fire)g.fillRect(shot.x-1,shot.y-9,3,14);
-    if((this.safeUntil??0)<=this.time || Math.floor(this.time*19)%2){
-      const {x,y}=this.ship;
-      if (this.sprite.complete && this.sprite.naturalWidth) {
-        const width = SHIP_HEIGHT * this.sprite.naturalWidth / this.sprite.naturalHeight;
-        g.drawImage(this.sprite, x - width / 2, y - SHIP_HEIGHT / 2, width, SHIP_HEIGHT);
+    g.fillStyle="#93ffef";
+    for(const x of [-14,10])g.fillRect(x,36,4,8-ship.vy/settings.speed*4);
+    g.restore();
+    if(settings.debug){
+      g.strokeStyle="#bfff34";g.lineWidth=2;
+      for(const o of [...this.obstacles,ship]){
+        g.beginPath();g.arc(o.x,o.y,o.radius??shipRadius,0,Math.PI*2);g.stroke();
       }
-      else {
-        g.fillStyle="#9cf9e5";g.beginPath();g.moveTo(x,y-23);g.lineTo(x-25,y+19);
-        g.lineTo(x+25,y+19);g.fill();
-      }
-      g.lineWidth=3;g.strokeStyle="#18212b";g.beginPath();g.arc(x,y,5,0,Math.PI*2);g.stroke();
-      g.lineWidth=1.5;g.strokeStyle="#f1ffe9";g.beginPath();g.arc(x,y,5,0,Math.PI*2);g.stroke();
     }
-    if(this.status)this.status.textContent="Coque "+this.hull+"/5 · Arrivée dans "+Math.max(0,Math.ceil(this.delay-this.time))+" s";
+    const label="Coque "+this.hull+"/5 · Arrivée dans "+Math.max(0,Math.ceil(this.delay-this.time))+" s"
+      +(!settings.collisions?" · Entraînement":"")
+      +(settings.debug?" · "+Math.round(Math.hypot(ship.vx,ship.vy))+" px/s":"");
+    if(this.status && this.status.textContent!==label)this.status.textContent=label;
   }
+}
+
+function drawTraffic(g,{x,y,kind,radius},time){
+  g.save();
+  g.translate(x,y);
+  const rect=(color,x,y,w,h)=>{
+    g.fillStyle=color;
+    g.fillRect(x,y,w,h);
+  };
+  const circle=(color,x,y,r)=>{
+    g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,2*Math.PI);g.fill();
+  };
+  g.shadowColor="#000";g.shadowBlur=8;
+  circle("#150c16bb",0,0,radius+4);
+  g.shadowBlur=0;
+  g.lineWidth=3;g.strokeStyle="#ff7951";
+  for(let i=0;i<4;i++){
+    g.beginPath();g.arc(0,0,radius+7,i*Math.PI/2+0.3,(i+1)*Math.PI/2-0.3);g.stroke();
+  }
+  if(kind==="drone"){
+    for(const dx of [-13,13])for(const dy of [-13,13]){
+      circle("#a5bac4",dx,dy,9);
+      circle("#162434",dx,dy,7);
+      g.save();g.translate(dx,dy);g.rotate(time*25);
+      rect("#7797ab",-6,-1,12,2);g.restore();
+    }
+    rect("#ff633e",-8,-12,16,24);
+    circle("#241d24",0,4,6);circle("#fff6cc",0,4,3);
+  }else if(kind==="cargo"){
+    rect("#372521",-28,-17,56,34);
+    rect("#ffb231",-25,-15,50,30);
+    for(let i=-21;i<=21;i+=6)rect("#b65919",i,-13,3,26);
+    for(const dy of [-24,16]){
+      rect("#9aafbd",-19,dy,38,8);
+      rect("#293446",-16,dy+2,32,4);
+    }
+    rect("#181e29",-14,-7,28,14);
+    g.fillStyle="#ffe19c";g.font="bold 11px monospace";g.fillText("KANG",-13,4);
+  }else{
+    rect("#dde4ef",-13,-25,26,50);
+    rect("#173250",-11,6,22,12);
+    for(const dx of [-21,13]){
+      rect("#8098ad",dx,-15,8,31);rect("#1e3145",dx+2,-12,4,25);
+    }
+    const flash=Math.sin(time*10)>0;
+    rect(flash?"#ff3744":"#9b2939",-13,-3,13,6);
+    rect(flash?"#2359bd":"#37bdff",0,-3,13,6);
+    g.fillStyle="#10273c";g.font="bold 9px monospace";g.fillText("NCPD",-11,-9);
+  }
+  g.restore();
 }

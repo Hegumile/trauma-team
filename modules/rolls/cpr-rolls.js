@@ -727,15 +727,16 @@ export class CPRDamageRoll extends CPRRoll {
    * @param {String} rollTitle - a name for the roll, used in the roll card (chat message)
    * @param {String} formula - of the form Xd6[+Y]
    * @param {String} weaponType - the weapon type is considered when displaying alt fire modes in the UI
+   * @param {string} [targetTokenUuid] - target already selected by the attack
    */
-  constructor(rollTitle, formula, weaponType) {
+  constructor(rollTitle, formula, weaponType, targetTokenUuid) {
     // we assume always d6s
     super(rollTitle, formula);
 
     // Warn if no tokens are targeted for a damage roll (and the user settings allow).
     const targetedTokens = SystemUtils.getUserTargetedOrSelected("targeted");
     if (
-      targetedTokens.length === 0 &&
+      !targetTokenUuid && targetedTokens.length === 0 &&
       game.settings.get(game.system.id, "warnAboutNoTargetsWhenRollingDamage")
     ) {
       SystemUtils.DisplayMessage(

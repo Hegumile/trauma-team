@@ -1,18 +1,17 @@
 {
-  "cursor": "systems/trauma-team/solo/assets/imported/cursor.png",
+  "cursor": "systems/trauma-team/solo/assets/cyan-cursor.png",
   "combatTrack": "systems/trauma-team/solo/assets/imported/Cyberpunk 2077 Combat Music - Downloaded by theYouTubeTool.com.mp3",
   "operations": {
     "contracts": [
       {
         "id": "sato",
-        "title": "Balise fantôme",
         "client": "Akari Sato",
         "portrait": "akari-sato",
-        "area": "City Center",
+        "area": "Corpo Plaza",
         "theme": "center",
         "pin": [
-          53,
-          47.5
+          55.2,
+          48.4
         ],
         "priority": "Platine",
         "details": "Le terminal annonce une extraction VIP. Deux groupes cherchent la même balise.",

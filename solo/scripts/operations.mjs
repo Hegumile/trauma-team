@@ -1,4 +1,4 @@
-import { CONTRACTS, clientPortrait, difficulty, generatePlan, parsePlan, point, missionRoundLimit } from "./game.mjs";
+import { contractsFor, CONTRACTS, QUARTERS, quarterFor, clientPortrait, difficulty, generatePlan, parsePlan, point, missionRoundLimit } from "./game.mjs";
 import { button, element as el, validImage } from "./editor.mjs";
 
 const tiles = [
@@ -8,10 +8,12 @@ const cues = ["hémorragie","respiration","choc"];
 const clone = data => structuredClone(data);
 const id = prefix => prefix + "-" + foundry.utils.randomID(10).toLowerCase();
 
-export function contractsFor(library) {
-  const list = new Map(CONTRACTS.map(contract=>[contract.id,contract]));
-  for (const contract of library.contracts ?? []) list.set(contract.id,contract);
-  return [...list.values()];
+export { contractsFor };
+
+export function dispatchContracts(library, missionId) {
+  const contracts = contractsFor(library);
+  const mission = contracts.find(item => item.id === missionId);
+  return mission ? [mission] : contracts;
 }
 
 export function assignPlan(contract,library) {
@@ -41,7 +43,8 @@ function planRows(plan) {
 }
 
 export class OperationEditor {
-  constructor(library,campaign,save,confirm) {
+  constructor(library,campaign,save,confirm,openRandom) {
+    this.openRandom=openRandom;
     this.library=clone(library);
     this.campaign=campaign;
     this.save=save;
@@ -84,21 +87,20 @@ export class OperationEditor {
     return el("div",{className:"lr-wrap lr-mission-edit"},
       el("h1",{},"Créateur de missions"),
       el("article",{className:"lr-card"},
-        choice("Contrat",contract.id,[...options(list,"title"),...(list.some(item=>item.id===contract.id)?[]:[[contract.id,"Nouveau contrat"]])],value=>{
+        choice("Contrat",contract.id,[...options(list,"client"),...(list.some(item=>item.id===contract.id)?[]:[[contract.id,contract.client]])],value=>{
           this.contract=clone(list.find(item=>item.id===value));this.render();
         }),
+        button("Mission aléatoire",this.openRandom),
         button("Créer un contrat",()=>{
-          this.contract={...clone(CONTRACTS[0]),id:id("mission"),title:"Nouveau contrat",client:"Nouveau client",portrait:"",details:"",difficulty:1,planId:""};
+          this.contract={...clone(CONTRACTS[0]),id:id("mission"),client:"Nouveau client",portrait:"",details:"",difficulty:1,planId:""};
           this.render();
         }),
         el("div",{className:"lr-pair"},
-          field("Titre",contract.title,value=>{contract.title=value;}),
-          field("Client",contract.client,value=>{contract.client=value;}),
+          field("Nom du client",contract.client,value=>{contract.client=value;}),
           field("Consignes",contract.details,value=>{contract.details=value;}),
           field("Portrait du client · chemin Data",contract.clientImage || clientPortrait(contract),value=>{contract.clientImage=value;contract.portrait="";}),
-          choice("District",contract.theme,CONTRACTS.map(item=>[item.theme,item.area]),value=>{
-            const district=CONTRACTS.find(item=>item.theme===value);
-            Object.assign(contract,{theme:value,area:district.area,pin:district.pin});
+          choice("Quartier",contract.area,QUARTERS.map(({area})=>[area,area]),value=>{
+            Object.assign(contract,quarterFor(value));
           }),
           choice("Priorité et difficulté",String(difficulty(contract)),[["1","Argent"],["2","Or"],["3","Platine"]],value=>{
             contract.difficulty=Number(value);
@@ -120,7 +122,7 @@ export class OperationEditor {
         el("p",{className:"lr-muted"},"Alertes disponibles · hémorragie, respiration, choc. Les scènes choisies s’ouvrent avec « Reprendre le récit », après le débriefing."),
         el("div",{className:"lr-row"},
           button("Enregistrer le contrat",()=>this.commit(data=>{
-            if(!contract.title.trim() || !contract.client.trim())throw Error("Renseigne le titre et le client.");
+            if(!contract.client.trim())throw Error("Renseigne le nom du client.");
             if(!validImage(contract.clientImage))throw Error("Le portrait doit être un chemin d’image relatif à Data.");
             if(!Number.isInteger(contract.threats) || contract.threats<1 || contract.threats>8 ||
                 !Number.isInteger(contract.reward) || contract.reward<0 || contract.reward>50000)throw Error("Vérifie les hostiles et la prime.");
@@ -132,6 +134,7 @@ export class OperationEditor {
             if([contract.successNode,contract.failureNode].some(node=>node && !nodes.some(([key])=>key===node)))throw Error("Une scène de récit est introuvable.");
             const saved = clone(contract);
             delete saved.turnSeconds;
+            delete saved.title;
             data.contracts = [...(data.contracts ?? []).filter(item => item.id !== saved.id), saved];
           }),{kind:"lr-primary"}),
           (this.library.contracts??[]).some(item=>item.id===contract.id) ? button("Retirer la personnalisation",async()=>{
@@ -174,6 +177,7 @@ export class OperationEditor {
           field("Nom du plan",plan.name,value=>{plan.name=value;})
         ),
         el("div",{className:"lr-row"},
+          button("Mission aléatoire",this.openRandom),
           button("Nouveau plan",()=>{this.level=null;this.render();}),
           button("Générer un brouillon",()=>{
             this.level.rows=planRows(generatePlan(this.planTier??1,Date.now()));

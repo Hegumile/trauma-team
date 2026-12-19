@@ -28,7 +28,7 @@ const roles = {
 };
 export function crewEquipment(id) {
   const {stats,weapon,sp,implant} = roles[id];
-  return {ref:stats[1],tech:stats[3],move:stats[7],body:stats[8],sp,implant,weapon:weapons[weapon].name};
+  return {ref:stats[1],tech:stats[3],move:stats[7],body:stats[8],sp,implant,gun:weapons[weapon],weapon:weapons[weapon].name};
 }
 const threats = [
   { stats: [3,5,5,3,4,3,3,5,3,3], weapon: "pistol", sp: 4, skills: { Handgun: 3, Evasion: 2 } },
@@ -38,7 +38,7 @@ const threats = [
 ];
 const civilian = { stats: [5,4,4,5,4,4,4,4,4,5], skills: {} };
 const systemUtils = () => import(foundry.utils.getRoute("systems/" + game.system.id + "/modules/utils/cpr-systemUtils.js")).then(module => module.default);
-const skillAliases = { "Shoulder Arms": ["Épaules", "Armes d’épaule", "Armes d'épaule"], Handgun: ["Armes de poing"] };
+const skillAliases = { "Shoulder Arms": ["Épaules", "Armes d’épaule", "Armes d'épaule"], Handgun: ["Armes de poing","Pistolet"] };
 const asset = key => "systems/trauma-team/solo/assets/" + key + "-2070.png";
 const normalize = name => name.normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
 const health = actor => actor.system.derivedStats.hp;
@@ -87,6 +87,9 @@ function actorItems(profile, coreSkills, roleDocs, cyberDocs) {
 
 export async function roster(tactical, contract) {
   const entries = [
+    ...(tactical.navi ? [{ key:"navi", name:tactical.navi.name, type:"mook", portrait:"navi",
+      profile:{stats:roles.rook.stats, weapon:"rifle", sp:11, skills:{"Shoulder Arms":6}},
+      bio:"Défense automatique du point d’extraction." }] : []),
     ...tactical.team.map(unit => ({ key: unit.id, name: unit.name, type: "character", portrait: unit.id,
       profile: roles[unit.id], bio: unit.bio })),
     ...tactical.enemies.map((unit, i) => ({ key: unit.id, name: unit.name, type: "mook", portrait: i < 2 ? "hostile" : "security",
@@ -110,7 +113,8 @@ export async function roster(tactical, contract) {
       stats.emp.max = stats.emp.value;
       const hp = 10 + 5 * Math.ceil((stats.body.value + stats.will.value) / 2);
       const humanity = stats.emp.value * 10;
-      const image = key.startsWith("client-") ? clientPortrait(contract)
+      const image = key === "navi" ? "systems/trauma-team/solo/assets/navi-secours.png"
+        : key.startsWith("client-") ? clientPortrait(contract)
         : type === "character" ? crewPortrait(key) : asset(portrait);
       return {
         name, type, folder: folder.id, img: image, items: actorItems(profile, skills, roleDocs, cyberDocs),
@@ -151,7 +155,7 @@ export function readSheet(unit, actor) {
   const weapon = weaponOf(actor);
   unit.hp = Math.max(0, health(actor).value);
   unit.maxHp = health(actor).max;
-  unit.move = Math.max(1, actor.getStat("move") + actor.getArmorPenaltyMods("move"));
+  unit.move = Math.max(1, actor.getStat("move") + actor.getArmorPenaltyMods("move") + (unit.kit?.bonus.move??0));
   unit.ref = actor.getStat("ref");
   unit.rof = shotCapacity(weapon?.system.rof);
   unit.weapon = weapon?.name ?? "Sans arme équipée";
@@ -172,7 +176,7 @@ function findSkill(actor, aliases) {
   return actor.itemTypes.skill.find(skill => names.includes(normalize(skill.name)));
 }
 
-export async function stabilizePatient(actor, patient) {
+export async function stabilizePatient(actor, patient, bonus = 0) {
   const skills = [["First Aid", "Premiers secours", "Premiers soins"], ["Paramedic", "Assistance médicale"]]
     .map(names => findSkill(actor, names)).filter(Boolean);
   const skill = skills.sort((a, b) => b.system.level - a.system.level)[0];
@@ -181,8 +185,9 @@ export async function stabilizePatient(actor, patient) {
   if (!skill) return { defense, total: null, success: false };
   const roll = skill.createRoll("skill", actor);
   await roll.roll();
-  if (roll.resultTotal > defense && hp.value <= 0) await patient.update({ [HP]: 1 });
-  return { defense, total: roll.resultTotal, success: roll.resultTotal > defense };
+  const total = roll.resultTotal + bonus;
+  if (total > defense && hp.value <= 0) await patient.update({ [HP]: 1 });
+  return { defense, total, success: total > defense };
 }
 
 async function rollCPR(test, silent) {
@@ -200,17 +205,17 @@ async function rollCPR(test, silent) {
   test._computeResult();
 }
 
-export async function buildAttack(source, victim, meters, aimed, evade, silent = false, targetEnemy = false) {
+export async function buildAttack(source, victim, meters, aimed, evade, silent = false, targetEnemy = false, kit) {
   const actor = source.actor;
   const item = weaponOf(actor);
   if (!item?.system.magazine.value) return null;
-  const utils = await systemUtils();
   const attackType = aimed ? "aimed" : "single";
   const burst = item.system.fireModes?.autoFire > 0 ||
     ["assaultRifle", "smg", "heavySmg"].includes(item.system.weaponType);
   let dv = standardDV(item.system.weaponType, meters);
   if (dv === null) return null;
   if (dv === undefined) {
+    const utils = await systemUtils();
     const table = utils.FindWeaponDvTable(await utils.GetDvTables(), utils.GetWeaponDvName(item));
     const entry = table?.results.find(result => Math.ceil(meters) >= result.range[0] && Math.ceil(meters) <= result.range[1]);
     dv = Number.parseInt(entry?.name || entry?.text || entry?.description, 10);
@@ -224,16 +229,20 @@ export async function buildAttack(source, victim, meters, aimed, evade, silent =
   }
   const attack = item.createRoll(aimed ? "aimed" : "attack", actor);
   await rollCPR(attack, silent);
-  const hit = attack.resultTotal > defense;
+  const total = attack.resultTotal + (aimed ? kit?.bonus.aim??0 : 0)
+    + Math.max(kit?.bonus.hit??0,kit?.mode==="Smart"?1:0) + (kit?.gun?.quality==="excellent"?1:0);
+  const hit = total > defense;
   let damage;
   if (hit) {
     const options = { attackType, useWeaponDamage: false };
     Hooks.callAll("cprCombatAutomation.configureDamage", options);
-    const roll = item.createRoll("damage", actor, { damageType: aimed ? "aimed" : "damage", ignoreForcedAutofire: options.useWeaponDamage });
+    const roll = item.createRoll("damage", actor, { targetTokenUuid: victim.uuid, damageType: aimed ? "aimed" : "damage", ignoreForcedAutofire: options.useWeaponDamage });
     Hooks.callAll("cprCombatAutomation.prepareDamage", {
-      roll, attackType, margin: attack.resultTotal - defense, dvMargin: attack.resultTotal - dv,
+      roll, attackType, margin: total - defense, dvMargin: total - dv,
       skillRank: actor.getSkillLevel(item.system.weaponSkill), useWeaponDamage: options.useWeaponDamage
     });
+    if (kit?.gun?.en==="Constitutional Arms Unity" && aimed) roll.formula="4d6";
+    if (kit?.gun?.cost===3 && item.system.magazine.value<3) roll.formula=kit.gun.type==="smg"?"2d6":"4d6";
     await rollCPR(roll, silent);
     const extra = roll.rollCardExtraArgs;
     damage = {
@@ -243,8 +252,17 @@ export async function buildAttack(source, victim, meters, aimed, evade, silent =
       ignoreBelowSP: extra.ignoreBelowSP ?? 0, lethal: extra.ammoType !== "rubber"
     };
   }
-  await item.update({ [MAG]: item.system.magazine.value - 1 });
-  return { attackType, attack: attack.resultTotal, defense, damage, burst };
+  if (damage) {
+    if (kit?.mode==="Power" && damage.isCritical) damage.bonus+=5;
+    if (kit?.mode==="Tech" && aimed) damage.ignoreArmorPercent=50;
+    if (kit?.gun?.ignore) damage.ignoreBelowSP=kit.gun.ignore;
+    if (kit?.ammo) damage.ablation=kit.ammo.ablation;
+    if (kit?.gun?.en==="Stun Gun" || kit?.ammo?.type==="rubber") {
+      Object.assign(damage,{lethal:false,ablation:0,isCritical:false,bonus:0});
+    }
+  }
+  await item.update({ [MAG]: Math.max(0,item.system.magazine.value - (kit?.gun?.cost??1)) });
+  return { attackType, attack: total, defense, damage, burst };
 }
 
 async function addCriticalInjury(actor, location) {
@@ -285,3 +303,44 @@ export async function applyDamage(source, victim, attackType, damage) {
 
 
 
+
+// Only called on unlinked mission tokens. Keep the roster actor and its item IDs intact.
+export async function applyKit(actor, kit) {
+  const {gun,body,head,ammo,capacity}=kit;
+  if (kit.inventory?.length) {
+    // Passive records avoid running a second set of CPR active effects or charging humanity twice.
+    await actor.createEmbeddedDocuments("Item",kit.inventory.map(r=>({
+      name:r.name,type:"gear",flags:{[ID]:{dispatch:true}},system:{description:{value:r.desc},amount:1}
+    })));
+  }
+  if (body || head) {
+    const old = actor.itemTypes.armor.filter(a=>a.system.equipped==="equipped" &&
+      ((body && a.system.isBodyLocation) || (head && a.system.isHeadLocation)));
+    if (old.length) await actor.updateEmbeddedDocuments("Item",old.map(a=>({_id:a.id,"system.equipped":"owned"})));
+    const armor = [...new Map([body,head].filter(Boolean).map(r=>[r.id,r])).values()];
+    await actor.createEmbeddedDocuments("Item",armor.map(r=>({
+      type:"armor",name:r.name,system:{equipped:"equipped",isBodyLocation:!!r.body,isHeadLocation:!!r.head,
+        bodyLocation:{sp:r.body},headLocation:{sp:r.head},penalty:r.penalty}
+    })));
+  }
+  if (!gun && !ammo && !capacity) return;
+  const item=weaponOf(actor), rounds=item?.getInstalledItems("ammo")[0];
+  if (!item || !rounds) throw Error("Arme de service ou chargeur absent pour "+actor.name);
+  const max=capacity || gun?.mag || item.system.magazine.max;
+  const changes={"system.magazine.max":max,"system.magazine.value":max};
+  if (gun) {
+    const aliases={"Heavy Weapons":["Armes lourdes"],Archery:["Tir à l’arc","Tir à l'arc","Archerie"],Autofire:["Tir automatique"],...skillAliases};
+    const skill=findSkill(actor,[gun.skill,...(aliases[gun.skill]??[])]);
+    if (!skill) throw Error("Compétence introuvable pour "+gun.name+" · "+gun.skill);
+    Object.assign(changes,{name:gun.name,"system.weaponType":gun.type,"system.weaponSkill":skill.name,
+      "system.damage":gun.damage,"system.rof":gun.rof,"system.dvTable":weaponTable(gun.type),
+      "system.ammoVariety":[gun.ammo],"system.quality":gun.quality,"system.handsReq":gun.hands,
+      "system.fireModes.autoFire":gun.auto??0,"system.fireModes.suppressiveFire":!!gun.auto});
+  }
+  await actor.updateEmbeddedDocuments("Item",[
+    {_id:item.id,...changes},
+    {_id:rounds.id,name:ammo?.name??("Dotation · "+(gun?.name??item.name)),
+      "system.amount":max*2,"system.variety":gun?.ammo??rounds.system.variety,
+      "system.type":ammo?.type??"basic","system.ablationValue":ammo?.ablation??1}
+  ]);
+}

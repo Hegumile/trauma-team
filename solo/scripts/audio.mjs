@@ -1,6 +1,21 @@
 const ID = "trauma-team";
 const shotPath = "systems/trauma-team/solo/assets/long-gun-shot-fx.wav";
 const shotOnset = 0.036;
+// Playback rate, tail (seconds), crack frequency and low-end punch.
+const shots = {
+  vHeavyPistol: [0.77, 0.83, 1450, 83],
+  heavySmg: [1.22, 0.25, 3300, 153],
+  sniperRifle: [0.86, 1.65, 4700, 112],
+  grenadeLauncher: [0.56, 0.38, 560, 94],
+  rocketLauncher: [0.62, 0.85, 820, 67],
+  medPistol: [1.48, 0.32, 3900, 185],
+  heavyPistol: [0.91, 0.60, 1900, 98],
+  smg: [1.76, 0.18, 5100, 235],
+  assaultRifle: [1, 0.92, 2700, 130],
+  shotgun: [0.72, 1.15, 1050, 75],
+  turret: [0.82, 0.70, 3200, 90]
+};
+
 export const audioSettings = {
   menuTrack: ["Musique des menus", "Chemin relatif à Data vers ta piste d’ambiance."],
   combatTrack: ["Musique d’exploration", "Chemin relatif à Data vers ta piste de combat."],
@@ -87,22 +102,51 @@ export class SoloAudio {
     void media.play().catch(() => { this.shortSounds.delete(media); fallback(); });
   }
 
-  gunshot(burst) {
+  pain(unit) {
+    if (this.muted) return;
+    const female = unit.enemy ? Number(unit.id.split("-").pop()) % 2 === 1
+      : ["echo", "suture", "kite"].includes(unit.id);
+    const file = (female ? "human-female" : "human") + "-hit-" + (1 + Math.floor(Math.random()*3)) + ".ogg";
+    const voice = new Audio(foundry.utils.getRoute("systems/trauma-team/solo/assets/voices/" + file));
+    voice.volume = 0.48;
+    this.shortSounds.add(voice);
+    const done = () => this.shortSounds.delete(voice);
+    voice.addEventListener("ended", done, { once:true });
+    void voice.play().catch(done);
+  }
+
+  gunshot(burst, type) {
     if (this.muted || this.context?.state !== "running") return;
     const time = this.context.currentTime;
+    if (type === "bow" || type === "thrownWeapon") {
+      if (type === "bow") this.tone(time,0.12,420,130,0.10,"triangle");
+      this.texture(time,0.19,type === "bow" ? 2800 : 930,0.24);
+      return;
+    }
+    if (type === "rocketLauncher") {
+      for (let i=0; i<7; i++) this.texture(time+i*0.085,0.19,1460-i*165,0.32-i*0.035);
+    }
+    const [rate, tail, crack, punch] = shots[type] ?? shots.assaultRifle;
+    this.texture(time, 0.055, crack, 0.32);
+    this.tone(time, Math.min(tail/3,0.16), punch, 42, burst ? 0.09 : 0.17, "sine");
+    if (type === "shotgun") {
+      this.texture(time+0.38,0.13,880,0.34);
+      this.texture(time+0.51,0.09,2450,0.28);
+    }
+    if (type === "turret") this.tone(time,0.10,680,120,0.05,"triangle");
     if (this.shotSample) {
       const source = this.context.createBufferSource(), gain = this.context.createGain();
-      const duration = Math.min(burst ? 0.28 : 1.15, this.shotSample.duration - shotOnset);
+      source.playbackRate.value = rate;
+      const duration = Math.min(tail, burst ? 0.28 : Infinity, (this.shotSample.duration - shotOnset)/rate);
       source.buffer = this.shotSample;
       gain.gain.setValueAtTime(burst ? 0.35 : 0.52, time);
       gain.gain.setTargetAtTime(0.001, time + duration * 0.62, duration * 0.08);
       source.connect(gain).connect(this.context.destination);
-      source.start(time, shotOnset, duration);
+      source.start(time, shotOnset);
+      source.stop(time + duration);
       return;
     }
-    this.texture(time, 0.055, 2600, 0.32);
     this.texture(time, 0.105, 740, 0.34);
-    this.tone(time, 0.082, 120, 45, 0.17, "sine");
   }
 
   stage(stage) {

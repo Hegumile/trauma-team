@@ -15,15 +15,24 @@ Foundry conserve en interne les acteurs RED, les blessures, les munitions et l�
 ## Une sortie
 
 - **Dispatch** · choisis le contrat sur la carte ou dans le sélecteur. Compose une équipe de trois agents parmi six. Les cartes indiquent les armes, l’armure, les implants et les caractéristiques.
-- **Approche** · pilote la navi avec les flèches, ZQSD ou le pointeur. Tire avec Espace ou en maintenant le bouton. Tiens jusqu’à l’insertion. Chaque impact coûte de la coque et de l’intégrité au patient.
-- **Exploration** · sélectionne un allié et clique une case bleue. Les contrats Argent, Or et Platine donnent respectivement 44, 40 et 36 tours pour mettre le patient à bord. Hors combat, « Fin du tour d’équipe » dépense un tour après les déplacements et actions de l’équipe. Le contact lance l’initiative et un tour est décompté à chaque cycle complet des agents et des hostiles. Tu peux réfléchir aussi longtemps que tu veux.
+- **Approche** · pilote la Navi avec les flèches, ZQSD ou un clic sur la destination. Évite les appareils cerclés d’orange. Chaque impact coûte un point de coque et réduit l’intégrité du patient. Le bouton Paramètres suspend le vol pour régler la vitesse, l’inertie, le trafic et la luminosité, afficher les collisions ou désactiver les dégâts pour s’entraîner. Les réglages sont conservés sur cet appareil entre les missions, même après avoir fermé Foundry.
+- **Exploration** · sélectionne un allié ou maintiens le clic gauche et trace un rectangle autour de plusieurs agents. Clique sur une case bleue pour les y envoyer ensemble. Le groupe s’arrête au premier contact. Pour revenir à un seul agent, clique sur son nom ou utilise sa touche numérique. Les contrats Argent, Or et Platine donnent respectivement 44, 40 et 36 tours pour stabiliser le patient ou le mettre à bord. Une stabilisation réussie supprime le compte à rebours. Hors combat, « Fin du tour d’équipe » dépense un tour après les déplacements et actions de l’équipe. Le contact lance l’initiative et un tour est décompté à chaque cycle complet des agents et des hostiles. Tu peux réfléchir aussi longtemps que tu veux.
 - **Combat** · chaque agent a son tour selon son initiative, avec son mouvement et une action. Le mouvement peut être fractionné. Chaque combattant fait au plus un tir pendant son tour, ou deux avec une arme de cadence 2. Une arme automatique affiche une rafale pour chaque tir résolu. Viser la tête utilise toute l’action d’attaque. Un personnage avec RÉF 8 peut basculer sa défense entre portée et esquive. Les murs et les obstacles pleins bloquent les tirs.
-- **Extraction** · trouve le client, approche-toi et prends-le en charge. La personne qui le transporte se déplace plus lentement. Suture et Patch peuvent tenter un jet de stabilisation pour améliorer son intégrité. Ramène le client dans la zone verte puis clique sur **Embarquer le patient**. L’évacuation reste possible pendant le dernier tour.
-- **Transit médical** · arme le moniteur, réagis à l’alerte avec le module 1, 2 ou 3, puis utilise Espace ou le bouton pour déclencher l’impulsion lors de l’unique passage dans la zone verte. L’intégrité monte si tu réussis le geste. Une mauvaise sélection, un geste mal placé ou un délai dépassé la font baisser. Le débriefing met à jour la prime et reprend la scène narrative prévue.
+- **Atterrissage** · La Navi descend sur la plateforme pendant le chargement. La tourelle et les jets de combat attendent que la carte soit affichée. La Navi mesure 1,5 × 3,5 cases et bloque les 2 × 4 cases qu’elle recouvre.
+- **Test des soins** · Depuis l’accueil ou les paramètres, essaie une alerte sur un patient fictif à 50 % avec les valeurs actuelles. Reviens aux paramètres pour ajuster ou enregistrer.
+- **Extraction** · trouve le client, approche-toi et prends-le en charge. La personne qui le transporte se déplace plus lentement. Suture et Patch peuvent tenter un jet de stabilisation pour améliorer son intégrité. Si tous les hostiles sont neutralisés et que le patient est porté et stabilisé, clique sur **Extraction** depuis n’importe quelle case pour passer aux soins. Sinon, ramène le client dans la zone verte puis clique sur **Embarquer le patient**. L’évacuation reste possible pendant le dernier tour.
+- **Paramètres des soins** · depuis l’accueil ou entre deux alertes, règle le temps de réaction, la durée du passage, la largeur de la cible et les variations d’intégrité. Le profil **Par défaut** double les deux durées par rapport à **Original**. **Détente** indique le bon module et laisse le choix sans limite de temps. Tu peux aussi automatiser l’impulsion. Clique sur **Enregistrer** pour conserver tes réglages sur cet appareil.
+- **Transit médical** · arme le moniteur, réagis à l’alerte avec le module 1, 2 ou 3, puis utilise Espace ou le bouton pour déclencher l’impulsion quand la barre est dans la zone verte. Par défaut, elle rebondit à chaque bord jusqu’au déclenchement. Pour revenir à un seul passage, décoche **Faire rebondir la barre à chaque bord jusqu’au déclenchement** dans les paramètres des soins ou choisis le profil **Original**. L’intégrité monte si tu réussis le geste. Une mauvaise sélection, un geste mal placé ou un délai dépassé la font baisser. Le débriefing met à jour la prime et reprend la scène narrative prévue.
 
 Les touches **1**, **2**, **3** sélectionnent un agent lors de l’exploration. **M** active le déplacement, **T** prépare le tir et **R** recharge. Les trois agents peuvent traverser et occuper la même case. Sélectionne-les dans le panneau ou clique à nouveau sur leur case pour changer d’agent. Les tirs déclenchent un effet de bouche et un traceur. Les pertes de PS produisent une projection et une trace de sang sur la scène pour la durée de la sortie. Les animations respectent le réglage de réduction des mouvements du navigateur.
 
-La caméra se centre entre les agents valides et ajuste le zoom au champ visible. Les bords des tuiles de couloir se raccordent aux cases voisines. Les zones inexplorées restent voilées et les ennemis apparaissent dès qu’ils entrent dans le champ de vision de l’équipe. Les sprites se tournent avant de partir ou de tirer. Le dispatch utilise la carte NightCity.io fournie dans `Data/Images/Cyberpunk/8UCPckO.jpg`.
+La caméra se centre entre les agents valides et ajuste le zoom au champ visible. Utilise la **molette** pour dézoomer ou revenir au zoom tactique. Approche la souris des bords de la carte (pour aller à droite, place le pointeur au bord de l’écran, après le panneau) pour faire défiler la vue. La touche **Début (Home)** recentre la caméra sur le groupe. Un déplacement, un tir ou un contact rétablit automatiquement le cadrage tactique. Les bords des tuiles de couloir se raccordent aux cases voisines. Les zones inexplorées restent voilées et les ennemis apparaissent dès qu’ils entrent dans le champ de vision de l’équipe. Les sprites se tournent avant de partir ou de tirer. Les repères indiquent le type de contrat. Si plusieurs missions partagent un quartier, clique à nouveau sur son repère pour les parcourir. Le dispatch utilise la carte NightCity.io fournie dans `Data/Images/Cyberpunk/8UCPckO.jpg`.
+
+## Armurerie du dispatch
+
+Ouvre **Armurerie · Dotations** avant le départ. Sélectionne un agent pour voir quatre achats adaptés à son rôle et trois communs à l’équipe (lampe, liaison Smartgun et radio). Chaque fiche indique le gain en extraction. Les bonus identiques ne se cumulent pas.
+
+Les primes financent les achats. Un achat équipe immédiatement l’agent. Pour transférer une pièce, utilise **Remettre en réserve**, puis **Attribuer** sur un autre agent habilité. Une pièce remplacée retourne automatiquement en réserve. Les anciens achats hors sélection restent utilisables via **Ancienne réserve**.
 
 ## Son
 
@@ -50,18 +59,22 @@ Les dés et armures sont ceux du système RED. Un jet peut demander un deuxième
 
 1. Ouvre **Éditeur narratif** depuis le menu. Ajoute une scène dans la colonne de gauche, puis saisis son titre, son personnage et son dialogue.
 2. Choisis une **Scène de départ**. Pour chaque branche, ajoute un choix, son texte et sa destination.
-3. Pour faire démarrer une sortie, mets la transition sur **Mission, puis destination**. Le jeu ouvre le dispatch et rejoint la scène de destination après le débriefing.
+3. Dans **Transition**, choisis un contrat précis, **Mission aléatoire** pour tirer un seul appel ou **Dispatch libre** pour laisser le joueur choisir. Après le débriefing, le récit rejoint la scène de réussite ou d’échec du contrat. Si elle est vide, il reprend à la **Destination** du choix.
 4. Si tu veux garder une décision en mémoire, saisis un nom comme `promesse` dans **Poser le marqueur**. Sur un choix ultérieur, mets `promesse` dans **Marqueur requis** pour n’afficher ce choix qu’après la décision. Le marqueur `sauvetage` est posé automatiquement quand la dernière sortie réussit.
 5. Utilise **Parcourir** pour choisir un décor et, si tu veux, un **Portrait du personnage**. Choisis l’entrée depuis la gauche ou la droite. Une image transparente fonctionne le mieux pour les portraits détourés. Pour partager une campagne avec ses images, copie aussi celles-ci en conservant leurs chemins relatifs à `Data`.
-6. **Aperçu** joue le dialogue depuis la scène sélectionnée avec des marqueurs de départ vides. Une transition de mission y saute directement à sa destination. **Enregistrer** publie le brouillon pour les prochaines nouvelles parties. Une partie en cours garde sa propre version de la campagne.
+6. **Aperçu** joue le dialogue depuis la scène sélectionnée avec des marqueurs de départ vides. Tu peux y simuler la réussite ou l’échec de chaque mission. **Enregistrer** publie le brouillon pour les prochaines nouvelles parties. Une partie en cours garde sa propre version de la campagne.
 7. Utilise **Exporter JSON** pour garder une copie ou réutiliser le récit dans un autre monde. **Importer JSON** charge un fichier dans le brouillon. Clique ensuite sur **Enregistrer** pour l’utiliser.
+
+**Mission aléatoire** tire une priorité, un client parmi les contrats enregistrés, un quartier et des alertes médicales. Le niveau est tiré parmi les plans enregistrés et la génération procédurale. La priorité fixe la prime, le nombre d’hostiles et le délai. Le tirage reste identique après une reprise et le récit rejoint la **Destination** du choix, même en cas d’échec.
+
+Dans le créateur de missions et l’éditeur de niveaux, **Mission aléatoire** ouvre la carte sans modifier le brouillon. Reviens au brouillon pour refaire un tirage ou accepte la mission pour démarrer une nouvelle partie après confirmation.
 
 Un chapitre peut se terminer par une scène sans choix. Tu peux aussi relier le débriefing à une nouvelle branche ou ramener une branche au dispatch pour enchaîner des sorties. Les trois contrats, la génération d’étage et les règles tactiques sont fournis avec le jeu. 
 
 ## Créer un niveau et un contrat
 
 1. Dans **Éditeur de niveaux**, génère un brouillon ou modifie un plan enregistré. Peins les murs, le sol, les obstacles, les couverts, l’extraction, le patient et les départs ennemis. Enregistre le plan.
-2. Dans **Créateur de missions**, fixe le client, le portrait, la priorité, la réserve de tours, la prime, le nombre d’ennemis et les alertes médicales. Choisis ton plan, ou laisse **Génération procédurale** pour varier l’étage à chaque sortie.
+2. Dans **Créateur de missions**, choisis le quartier et fixe le client, le portrait, la priorité, la réserve de tours, la prime, le nombre d’ennemis et les alertes médicales. Choisis ton plan, ou laisse **Génération procédurale** pour varier l’étage à chaque sortie.
 3. Choisis **Scène après réussite** et **Scène après échec**. Un choix dans ces champs prend la main sur la destination définie dans le dialogue de départ de mission. La scène s’ouvre avec **Reprendre le récit**. Pour une transition commune à tous les contrats, garde **Retour prévu par le dialogue**.
 4. Si la suite dépend d’une décision antérieure, utilise un **Marqueur requis** sur le choix concerné. Dans l’éditeur narratif, ouvre **Comment utiliser les marqueurs** pour un exemple pas à pas.
 
@@ -137,3 +150,11 @@ Original production-ready 3-panel character sprite atlas for a French cyberpunk 
 
 </details>
 
+
+## Sons de combat et références
+
+Les armes à feu et la tourelle combinent le son de tir local et des effets Web Audio propres à chaque arme. Les arcs et les armes de jet utilisent des effets synthétiques. Une perte de PV déclenche une voix parmi trois variantes. Les voix de Suture, Echo et Kite sont féminines. Celles de Rook, Patch et Fuse sont masculines. Les hostiles alternent selon leur numéro.
+
+Les six enregistrements Ogg inchangés de `assets/voices` (human-hit et human-female-hit, 1 à 3) proviennent de [The Battle for Wesnoth 1.12.6](https://github.com/wesnoth/wesnoth/tree/1.12.6/data/core/sounds), © contributeurs de Wesnoth, [GNU GPL v2 ou ultérieure](https://github.com/wesnoth/wesnoth/blob/1.12.6/README.md#license). Une copie de la GPL v3 se trouve dans [LICENSE](../LICENSE).
+
+L’approche en vol stationnaire s’inspire du [sauvetage sur le balcon décrit par RPGFan](https://www.classic.rpgfan.com/previews/Cyberpunk_2077/index.html) et des [captures de la mission Le Sauvetage](https://www.gamepressure.com/cyberpunk-2077/the-rescue/zcdf1a). La plateforme et l’animation utilisent les visuels locaux de Ligne rouge.

@@ -301,17 +301,18 @@ const Attackable = function Attackable() {
    * @param {String} type - type of attack (autofire, etc)
    * @param {CPRActor} actor - actor rolling damage
    * @param {object} [options] - damage roll options
+   * @param {string} [options.targetTokenUuid] - target already selected by the attack
    * @param {boolean} [options.ignoreForcedAutofire=false] - use the requested damage type
    * @returns {CPRDamageRoll}
    */
-  this._createDamageRoll = function _createDamageRoll(type, actor, { ignoreForcedAutofire = false } = {}) {
+  this._createDamageRoll = function _createDamageRoll(type, actor, { ignoreForcedAutofire = false, targetTokenUuid } = {}) {
     if (!ignoreForcedAutofire) type = this.resolveFireMode(type);
     const cprWeaponData = this.system;
     const rollName = this.name;
     const { weaponType } = cprWeaponData;
     const damage = this.getWeaponDamage();
 
-    const cprRoll = new CPRRolls.CPRDamageRoll(rollName, damage, weaponType);
+    const cprRoll = new CPRRolls.CPRDamageRoll(rollName, damage, weaponType, targetTokenUuid);
     let autofireMax = cprWeaponData.fireModes.autoFire;
     if (
       autofireMax === 0 &&

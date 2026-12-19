@@ -1,0 +1,149 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { advanceMissionRound, buildMission, CONTRACTS, careDefaults, careImpulse, resizeNavi, roundsRemaining } from "../scripts/game.mjs";
+import { naviBounds } from "../scripts/native.mjs";
+import { SoloAudio } from "../scripts/audio.mjs";
+
+globalThis.Hooks = { once() {} };
+const { SoloGame } = await import("../scripts/main.mjs");
+const settings = new Map();
+globalThis.game = { settings:{
+  get:(_,key)=>settings.get(key),
+  async set(_,key,value){ settings.set(key,value); }
+}};
+globalThis.foundry = { utils:{ getRoute:path=>path } };
+globalThis.document = { createElement:()=>({
+  setAttribute(){}, addEventListener(){}, append(){}, querySelector(){return this;},
+  getAnimations(){return [{finished:descent.promise}];}
+}) };
+let descent;
+function session() {
+  return Object.assign(Object.create(SoloGame.prototype), {
+    root:{setAttribute(){},removeAttribute(){},replaceChildren(){},focus(){}},
+    run:{contractData:CONTRACTS[0]},render(){}
+  });
+}
+
+for (const slow of ["scène","animation"]) test("La tourelle attend la carte visible · dernière étape "+slow, async () => {
+  const app=session(), events=[];
+  descent=Promise.withResolvers();
+  const scene=Promise.withResolvers();
+  const [first,last]=slow==="scène" ? [descent,scene] : [scene,descent];
+  app.run.phase="tactical";
+  app.run.tactical=buildMission(CONTRACTS[0],42,0);
+  app.native={open:()=>scene.promise,fit(){},updateCombat(){}};
+  app.render=()=>events.push("carte");
+  globalThis.requestAnimationFrame=callback=>{events.push("image");callback();};
+  app.fireTurret=async t=>{events.push("tourelle");t.enemies=[];};
+  const action=app.transaction(()=>{});
+  first.resolve();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(events,[]);
+  last.resolve();
+  await action;
+  assert.equal(app.error,"");
+  assert.deepEqual(events,["carte","image","image","tourelle"]);
+});
+
+test("Une stabilisation au dernier tour supprime le délai sans arrêter les rounds",()=>{
+  const t=buildMission(CONTRACTS[0],9,0);
+  t.round=t.roundLimit;
+  assert.equal(roundsRemaining(t),1);
+  const integrity=t.integrity;
+  t.medicineUsed=true;
+  assert.equal(roundsRemaining(t),null);
+  assert.equal(advanceMissionRound(t),true);
+  assert.equal(advanceMissionRound(t),true);
+  assert.equal(t.round,t.roundLimit+2);
+  assert.equal(roundsRemaining(t),null);
+  assert.equal(t.integrity,integrity);
+});
+
+test("Un échec de stabilisation laisse le décompte actif",()=>{
+  const t=buildMission(CONTRACTS[0],9,0);
+  t.round=t.roundLimit-1;
+  t.medicineUsed=false;
+  assert.equal(advanceMissionRound(t),true);
+  assert.equal(roundsRemaining(t),1);
+  assert.equal(advanceMissionRound(t),false);
+  assert.equal(t.integrity,0);
+});
+
+test("Ancienne sauvegarde, dimensions et cadence",()=>{
+  const t=buildMission(CONTRACTS[0],9,0);
+  const old={...t.navi, x:t.navi.x-1,y:t.navi.y-2,width:3,height:7,lastRound:1};
+  t.navi=old;
+  resizeNavi(t);
+  assert.equal(naviBounds(old).width,1.5);
+  assert.equal(naviBounds(old).height,3.5);
+  assert.equal(old.footprint.length,8);
+  assert.equal(old.lastRound,1);
+});
+
+test("Un autre lancement récupère les paramètres de vol",()=>{
+  const app=session();
+  app.flight();
+  app.flightSettings.speed=240;
+  app.flightSettings.collisions=false;
+  app.saveFlight(app.flightSettings);
+  const next=session();
+  next.flight();
+  assert.deepEqual(next.flightSettings,app.flightSettings);
+});
+
+test("La barre de soin rebondit aux deux bords sauf en mode passage unique",()=>{
+  const pulse={settings:session().careSettings(),timing:{duration:1000}};
+  assert.equal(pulse.settings.bounce,true);
+  for (const [elapsed,position] of [[0,0],[1000,1],[1250,0.75],[2000,0],[2250,0.25],[5500,0.5]]) {
+    assert.deepEqual(careImpulse(pulse,elapsed),{position,timedOut:false});
+  }
+  pulse.settings.bounce=false;
+  assert.deepEqual(careImpulse(pulse,750),{position:0.75,timedOut:false});
+  assert.deepEqual(careImpulse(pulse,1000),{position:1,timedOut:true});
+});
+
+test("Une simulation utilise le brouillon et ne modifie pas la mission",()=>{
+  const app=session();
+  globalThis.requestAnimationFrame=()=>1;
+  globalThis.cancelAnimationFrame=()=>{};
+  app.run.phase="care";
+  app.run.care={step:2,integrity:11};
+  const before=structuredClone(app.run);
+  app.careDraft={...careDefaults,automatic:true,gain:19,timeout:30};
+  app.testCare();
+  app.carePulse.mode="alert";
+  app.pickCareModule("hémorragie");
+  assert.equal(app.careTrial.care.integrity,69);
+  app.testCare();
+  app.deliverCarePulse(true);
+  assert.equal(app.careTrial.care.integrity,20);
+  assert.deepEqual(app.run,before);
+});
+
+test("Les voix de blessure ne se déclenchent que pour une perte de PV",async()=>{
+  const app=session(), calls=[];
+  app.audio={pain:unit=>calls.push(unit.id)};
+  app.native={strike:async (_,source,target)=>({hpLoss:target.loss})};
+  const t={log:[]};
+  for (const [id,enemy,loss] of [["echo",false,2],["hostile-0",true,3],["rook",false,0]]) {
+    await app.resolveShot(t,{}, {id,enemy,loss,hp:3,pos:1},false);
+  }
+  assert.deepEqual(calls,["echo","hostile-0"]);
+  for (const prefix of ["human","human-female"]) for(let i=1;i<=3;i++) {
+    const data=readFileSync(new URL("../assets/voices/"+prefix+"-hit-"+i+".ogg",import.meta.url));
+    assert.equal(data.toString("ascii",0,4),"OggS");
+    assert.ok(data.includes("vorbis"));
+  }
+});
+
+test("Signatures de tir distinctes",()=>{
+  const audio=new SoloAudio(), rates=new Set();
+  audio.context={state:"running",currentTime:0,
+    createBufferSource:()=>({playbackRate:{},connect(){return this;},start(){rates.add(this.playbackRate.value);},stop(){}}),
+    createGain:()=>({gain:{setValueAtTime(){},setTargetAtTime(){}}})};
+  audio.shotSample={duration:2};
+  audio.tone=audio.texture=()=>{};
+  for (const type of ["smg","assaultRifle","heavyPistol","medPistol","shotgun","turret","heavySmg","vHeavyPistol","sniperRifle","grenadeLauncher","rocketLauncher"]) audio.gunshot(false,type);
+  assert.equal(rates.size,11);
+});

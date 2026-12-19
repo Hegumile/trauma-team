@@ -14,10 +14,36 @@ export function dialoguePortrait(path) {
   return member ? crewPortrait(member.id) : path;
 }
 
+// Centres des quartiers en pourcentage de nightcity-io.jpg. Le thème choisit les tuiles tactiques.
+export const QUARTERS = [
+  ["Arasaka Waterfront", 45.4, 18.6, "watson"],
+  ["Arroyo", 66.7, 59.5, "watson"],
+  ["Charter Hill", 81.5, 50.4, "westbrook"],
+  ["Coast View", 49.9, 70.9, "westbrook"],
+  ["Corpo Plaza", 55.2, 48.4, "center"],
+  ["Downtown", 43.8, 44.6, "center"],
+  ["Japan Town", 66.7, 34.1, "westbrook"],
+  ["Kabuki", 60.5, 25.2, "watson"],
+  ["Little China", 52, 27.5, "watson"],
+  ["North Oaks", 82.1, 39.9, "westbrook"],
+  ["Northside Industrial District", 60.6, 13.6, "watson"],
+  ["Orbital Air Space Center", 25, 38.9, "center"],
+  ["Rancho Coronado", 76.4, 71.4, "watson"],
+  ["The Glen", 54.2, 61.6, "center"],
+  ["Vista Del Rey", 62.2, 52.6, "center"],
+  ["Well Springs", 45.4, 54.9, "center"],
+  ["West End Estate", 42.1, 80.9, "westbrook"]
+].map(([area, x, y, theme]) => ({ area, pin: [x, y], theme }));
+
+export function quarterFor(area) {
+  const legacy = { Watson: "Little China", Westbrook: "Charter Hill", "City Center": "Corpo Plaza" };
+  return QUARTERS.find(item => item.area === (legacy[area] ?? area));
+}
+
 export const CONTRACTS = [
-  { id: "tanner", title: "Signal sous béton", client: "Iris Tanner", portrait: "iris-tanner", area: "Watson", theme: "watson", pin: [56, 27], priority: "Argent", details: "Une technicienne est coincée dans un bloc résidentiel verrouillé.", threats: 2, reward: 650, triage: ["hémorragie", "respiration", "hémorragie"] },
-  { id: "rao", title: "Fenêtre de verre", client: "Niko Rao", portrait: "niko-rao", area: "Westbrook", theme: "westbrook", pin: [74, 45], priority: "Or", details: "Un cadre blessé a disparu des caméras d’un étage privatisé.", threats: 3, reward: 1100, triage: ["respiration", "choc", "hémorragie"] },
-  { id: "sato", title: "Balise fantôme", client: "Akari Sato", portrait: "akari-sato", area: "City Center", theme: "center", pin: [53, 47.5], priority: "Platine", details: "Le terminal annonce une extraction VIP. Deux groupes cherchent la même balise.", threats: 4, reward: 1800, triage: ["choc", "hémorragie", "respiration", "choc"] }
+  { id: "tanner", client: "Iris Tanner", portrait: "iris-tanner", ...quarterFor("Little China"), priority: "Argent", details: "Une technicienne est coincée dans un bloc résidentiel verrouillé.", threats: 2, reward: 650, triage: ["hémorragie", "respiration", "hémorragie"] },
+  { id: "rao", client: "Niko Rao", portrait: "niko-rao", ...quarterFor("Charter Hill"), priority: "Or", details: "Un cadre blessé a disparu des caméras d’un étage privatisé.", threats: 3, reward: 1100, triage: ["respiration", "choc", "hémorragie"] },
+  { id: "sato", client: "Akari Sato", portrait: "akari-sato", ...quarterFor("Corpo Plaza"), priority: "Platine", details: "Le terminal annonce une extraction VIP. Deux groupes cherchent la même balise.", threats: 4, reward: 1800, triage: ["choc", "hémorragie", "respiration", "choc"] }
 ];
 
 export function clientPortrait(contract) {
@@ -43,7 +69,9 @@ export function distance(a,b,t) {
 export const difficulty = contract => contract.difficulty ?? Math.max(1, Math.min(3, contract.threats-1));
 const defaultRoundLimits = [44, 40, 36];
 export const missionRoundLimit = contract => contract.roundLimit ?? defaultRoundLimits[difficulty(contract) - 1];
-export const roundsRemaining = tactical => Math.max(0, tactical.roundLimit - tactical.round + 1);
+export const roundsRemaining = tactical => tactical.medicineUsed
+  ? null
+  : Math.max(0, tactical.roundLimit - tactical.round + 1);
 
 export function rng(seed) {
   let n = seed >>> 0;
@@ -53,10 +81,28 @@ export function rng(seed) {
   };
 }
 
+function makeNavi(t, x, y) {
+  const width = 2, height = 4;
+  const footprint = Array.from({length: width * height}, (_, i) =>
+    indexOf(x + i % width, y + Math.floor(i / width), t));
+  return {id:"navi", name:"Tourelle Navi", x, y, width, height, footprint,
+    pos:footprint[width + (point(t.exit,t).x < x ? 0 : 1)], vision:9};
+}
+
+// Keep the smaller hull against the exit, entirely inside the original footprint.
+export function resizeNavi(t) {
+  const gun = t.navi;
+  if (gun?.width !== 3 || gun.height !== 7) return;
+  const entry = point(t.exit,t);
+  Object.assign(gun, makeNavi(t, gun.x + Number(entry.x > gun.x), Math.max(gun.y, Math.min(gun.y+3,entry.y-1))));
+}
+
+export const occupiedByNavi = (t, pos) => t.navi?.footprint.includes(pos);
+
 export function flood(t, origin) {
   const reached = new Map([[origin,0]]), queue = [origin];
   for (const pos of queue) for (const next of neighbors(pos,t)) {
-    if (blocks(t.cells[next]) || reached.has(next)) continue;
+    if (blocks(t.cells[next]) || occupiedByNavi(t, next) || reached.has(next)) continue;
     reached.set(next,reached.get(pos)+1);
     queue.push(next);
   }
@@ -110,10 +156,18 @@ export function generatePlan(tier, seed) {
     corridor(leaves[i].anchor,leaves[(i+offset)%leaves.length].anchor);
   }
   const [entry,...others]=[...leaves].sort((a,b)=>a.anchor.x-b.anchor.x);
-  const exit=indexOf(entry.anchor.x,entry.anchor.y,t);
-  let free=t.cells.filter(value=>value===".").length;
+  // Keep a walkable ring so the hull cannot cut an existing corridor.
+  const x = Math.max(5, entry.anchor.x), y = Math.max(5, Math.min(t.height-6, entry.anchor.y));
+  const exit=indexOf(x,y,t);
+  t.navi = makeNavi({...t,exit}, x-2, y-1);
+  const landing = new Set();
+  for (let j=y-4;j<=y+4;j++) for (let i=x-4;i<=x+1;i++) {
+    floor(i,j);
+    landing.add(indexOf(i,j,t));
+  }
+  let free=t.cells.filter(value=>value===".").length - t.navi.footprint.length;
   for (const room of leaves) {
-    const options=room.interior.filter(pos=>pos!==exit);
+    const options=room.interior.filter(pos=>!landing.has(pos));
     const amount=Math.min(options.length,roll(2+tier));
     for(let i=0;i<amount;i++){
       const [pos]=options.splice(roll(options.length),1);
@@ -123,7 +177,7 @@ export function generatePlan(tier, seed) {
     }
   }
   const distances=flood(t,exit);
-  const targets=others.flatMap(room=>room.interior).filter(pos=>distances.has(pos)).sort((a,b)=>distances.get(b)-distances.get(a));
+  const targets=others.flatMap(room=>room.interior).filter(pos=>distances.has(pos) && !landing.has(pos)).sort((a,b)=>distances.get(b)-distances.get(a));
   // Leave room for the return at half speed, even when the longest branch is unusually long.
   const maximumDistance = 2 * (defaultRoundLimits[tier - 1] - 7);
   const viableTargets = targets.filter(pos => distances.get(pos) <= maximumDistance);
@@ -147,6 +201,20 @@ export function parsePlan(rows) {
   if(flood(plan,exit).size!==cells.filter(value=>value===".").length || flood(plan,exit).size<12) {
     throw Error("Toutes les cases de sol doivent communiquer et il faut au moins 12 cases libres.");
   }
+  // On hand-painted maps preserve walls, spawn points and connectivity.
+  const entry = point(exit, plan);
+  const free = cells.filter(tile => tile === ".").length;
+  for (const x of [entry.x-2, entry.x+1]) {
+    const y = Math.max(0, Math.min(height-4, entry.y-1));
+    if (x < 0 || x+2 > width) continue;
+    const navi = makeNavi(plan, x, y);
+    const remaining = free - navi.footprint.length;
+    if (remaining < 12 || navi.footprint.some(pos => cells[pos] !== "." || pos === patient || spawns.includes(pos))) continue;
+    if (flood({...plan,navi},exit).size === remaining) {
+      plan.navi = navi;
+      break;
+    }
+  }
   return plan;
 }
 
@@ -157,7 +225,8 @@ export function buildMission(contract,seed,flightErrors,roster=CREW.slice(0,3)) 
   const near=[...flood(plan,exit)].filter(([pos])=>pos!==patient);
   const team=roster.map((member,i)=>({...member,hp:1,maxHp:1,pos:near[i]?.[0]??exit}));
   const reserved=new Set([...team.map(unit=>unit.pos),patient]);
-  const available=near.filter(([,steps])=>steps>=3).map(([pos])=>pos);
+  const available=near.filter(([pos,steps])=>steps>=3 &&
+    (!plan.navi || plan.navi.footprint.every(cell=>distance(cell,pos,plan)>1))).map(([pos])=>pos);
   const enemies=Array.from({length:contract.threats},(_,i)=>{
     const desired=plan.spawns.filter(pos=>!reserved.has(pos));
     const farther=available.filter(pos=>!reserved.has(pos));
@@ -211,7 +280,7 @@ export function prepareMissionRounds(tactical, contract) {
 
 export function advanceMissionRound(tactical) {
   tactical.round++;
-  if (!roundsRemaining(tactical)) {
+  if (roundsRemaining(tactical) === 0) {
     tactical.integrity = 0;
     return false;
   }
@@ -219,7 +288,13 @@ export function advanceMissionRound(tactical) {
   return true;
 }
 
+export function canExtractHere(t) {
+  return Boolean(t.integrity > 0 && t.medicineUsed && t.team.some(unit => unit.id === t.carrier && unit.hp > 0)
+    && t.enemies.every(enemy => enemy.hp <= 0));
+}
+
 export function canExtract(t) {
+  if (canExtractHere(t)) return true;
   const carrier = t.team.find(member => member.id === t.carrier && member.hp > 0);
   return Boolean(t.integrity > 0 && carrier && distance(carrier.pos, t.exit, t) <= 1);
 }
@@ -232,6 +307,27 @@ export function neighbors(pos,t) {
 }
 
 export const blocks = tile => tile === undefined || tile === "#" || tile === "c" || tile === "b";
+
+export function hasContact(t) {
+  const visible = visibleCells(t);
+  return t.enemies.some(enemy => enemy.hp > 0 && visible.has(enemy.pos));
+}
+
+// Stop every route on the same step when any agent sees a hostile.
+export function explorationRoutes(t, party, destination, allowance, canStep) {
+  const routes = party.map(unit => routeTo(t, unit, destination, allowance(unit), canStep));
+  if (routes.some((route, i) => !route.length && party[i].pos !== destination)) return [];
+  const preview = { ...t, team: t.team.map(unit => ({ ...unit })) };
+  const agents = party.map(unit => preview.team.find(other => other.id === unit.id));
+  const length = Math.max(...routes.map(route => route.length));
+  for (let step = 0; step < length; step++) {
+    agents.forEach((unit, i) => { unit.pos = routes[i][step] ?? unit.pos; });
+    if (hasContact(preview)) {
+      return routes.map(route => route.slice(0, step + 1));
+    }
+  }
+  return routes;
+}
 
 export function routeTo(t, unit, destination, steps, canStep = () => true) {
   const paths = reachable(t, unit, steps, canStep);
@@ -254,7 +350,7 @@ export function reachable(t, unit, steps, canStep = () => true) {
     const length = paths.get(pos);
     if (length === steps) continue;
     for (const next of neighbors(pos,t)) {
-      if (blocks(t.cells[next]) || blocked.has(next) || paths.has(next) || !canStep(unit, pos, next)) continue;
+      if (blocks(t.cells[next]) || occupiedByNavi(t, next) || blocked.has(next) || paths.has(next) || !canStep(unit, pos, next)) continue;
       paths.set(next, length + 1);
       queue.push(next);
     }
@@ -279,8 +375,17 @@ export function lineOfSight(t, start, end) {
   return true;
 }
 
-export function visibleCells(t) {
+export function turretTarget(t, clearShot) {
+  const gun = t.navi;
+  if (!gun || gun.lastRound === t.round) return;
+  return t.enemies.filter(enemy => enemy.hp > 0 && distance(gun.pos, enemy.pos, t) <= gun.vision
+    && lineOfSight(t, gun.pos, enemy.pos) && clearShot(gun, enemy))
+    .sort((a,b) => distance(gun.pos,a.pos,t) - distance(gun.pos,b.pos,t))[0];
+}
+
+export function visibleCells(t, includeNavi = true) {
   const active = t.team.filter(member => member.hp > 0);
+  if (includeNavi && t.navi) active.push(t.navi);
   return new Set([...t.cells.keys()].filter(pos =>
     active.some(member => distance(member.pos,pos,t) <= (member.vision ?? (member.id === "echo" ? 9 : 7)) && lineOfSight(t, member.pos, pos))
   ));
@@ -318,11 +423,39 @@ export function newRun(campaign) {
   return { version: 1, phase: "novel", node: campaign.start, flags: {}, history: [], credits: 0, sorties: 0 };
 }
 
-export function pickChoice(run, choice) {
+export function contractsFor(library) {
+  const list = new Map(CONTRACTS.map(contract=>[contract.id,contract]));
+  for (const contract of library.contracts ?? []) list.set(contract.id, { ...contract, ...quarterFor(contract.area) });
+  return [...list.values()];
+}
+
+export function randomMission(library = {}, random = Math.random) {
+  const pick = items => items[Math.floor(random() * items.length)];
+  const tier = pick(CONTRACTS);
+  const { id, client, portrait, clientImage } = pick(contractsFor(library));
+  const quarter = pick(QUARTERS);
+  const plan = pick([null, ...(library.plans ?? [])]);
+  return structuredClone({
+    id, client, portrait, clientImage, ...quarter,
+    priority: tier.priority, difficulty: difficulty(tier), reward: tier.reward,
+    threats: tier.threats, triage: tier.triage.map(() => pick(["hémorragie", "respiration", "choc"])),
+    details: "Balise de détresse localisée à " + quarter.area + ". Stabilisez le client et évacuez-le.",
+    planName: plan?.name ?? "Génération procédurale",
+    ...(plan ? { plan: plan.rows } : {}),
+    seed: Math.floor(random() * 4294967296)
+  });
+}
+
+export function pickChoice(run, choice, library) {
   if (choice.set) run.flags[choice.set] = true;
   if (choice.clear) delete run.flags[choice.clear];
   run.node = choice.next;
-  if (choice.action === "dispatch") run.phase = "dispatch";
+  if (choice.action === "dispatch" || choice.action === "random") {
+    run.phase = "dispatch";
+    run.missionId = choice.missionId ?? null;
+    if (choice.action === "random") run.randomMission = randomMission(library);
+    else delete run.randomMission;
+  }
 }
 
 export function report(run, contract, success, reason) {
@@ -339,26 +472,56 @@ export function report(run, contract, success, reason) {
   delete run.tactical;
 }
 
-export function careWindow(step, threat) {
+export const careDefaults = {
+  reaction: 200, duration: 200, width: 100, delay: 600, jitter: 900,
+  gain: 9, wrong: 23, miss: 17, timeout: 17,
+  unlimited: false, assist: false, bounce: true, automatic: false
+};
+
+export function careWindow(step, threat, settings = careDefaults) {
   const half = Math.max(0.09, 0.16 - Math.max(0, threat - 2) * 0.025);
   const mid = [0.64, 0.37, 0.73, 0.47][step % 4];
-  return { left: mid - half, right: mid + half, duration: Math.max(1050, 1700 - step * 140 - (threat - 2) * 90) };
+  const width = 2 * half * settings.width / 100;
+  const left = Math.min(1 - width, Math.max(0, mid - width / 2));
+  const duration = Math.max(1050, 1700 - step * 140 - (threat - 2) * 90) * settings.duration / 100;
+  return { left, right: left + width, duration };
 }
 
-export function carePosition(elapsed, duration) {
-  return Math.min(1, Math.max(0, elapsed) / duration);
+export function careChallenge(step, contract, settings = careDefaults) {
+  return {
+    settings,
+    delay: settings.delay + Math.random() * settings.jitter,
+    reaction: settings.unlimited ? Infinity : [1750, 1390, 1080][difficulty(contract)-1] * settings.reaction / 100,
+    timing: careWindow(step, contract.threats, settings)
+  };
 }
 
-export function triageStep(run, contract, intervention, { position, timedOut = false }) {
+export function carePosition(elapsed, duration, bounce = careDefaults.bounce) {
+  const passes = Math.max(0, elapsed) / duration;
+  return bounce ? 1 - Math.abs(1 - (passes % 2)) : Math.min(1, passes);
+}
+
+export function careImpulse(pulse, elapsed) {
+  const { duration } = pulse.timing;
+  const { bounce = careDefaults.bounce } = pulse.settings;
+  return {
+    position: carePosition(elapsed, duration, bounce),
+    timedOut: !bounce && elapsed >= duration
+  };
+}
+
+export function triageStep(run, contract, intervention, { position, timedOut = false, settings = careDefaults }) {
   const care = run.care;
   const correct = contract.triage[care.step] === intervention;
-  const window = careWindow(care.step, contract.threats);
+  const window = careWindow(care.step, contract.threats, settings);
   const onTime = !timedOut && position >= window.left && position <= window.right;
-  const change = timedOut ? -17 : !correct ? -23 : onTime ? 9 : -17;
-  care.integrity = Math.max(0, Math.min(100, care.integrity + change));
-  care.message = timedOut ? "Intervention hors délai."
-    : !correct ? "Mauvais module. Le signal se dégrade."
-    : onTime ? "Impulsion synchronisée. Le signal se stabilise." : "Impulsion hors de la zone. Le signal chute.";
+  const change = timedOut ? -settings.timeout : !correct ? -settings.wrong : onTime ? settings.gain : -settings.miss;
+  const before = care.integrity;
+  care.integrity = Math.max(0, Math.min(100, before + change));
+  const applied = care.integrity - before;
+  const result = timedOut ? "Intervention hors délai" : !correct ? "Mauvais module"
+    : onTime ? "Impulsion synchronisée" : "Impulsion hors de la zone";
+  care.message = result + " · " + (applied > 0 ? "+" : "") + applied + " pts";
   care.step++;
   if (care.integrity === 0 || care.step >= contract.triage.length) {
     report(run, contract, care.integrity > 0, care.integrity > 0 ? "Patient transféré vivant." : "Signal vital perdu en vol.");

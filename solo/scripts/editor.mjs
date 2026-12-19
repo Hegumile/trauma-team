@@ -54,7 +54,8 @@ export function validateCampaign(campaign) {
         throw new Error("Un choix de « " + node.id + " » n’a pas de texte ou de destination valide.");
       }
       if (["require", "set", "clear"].some(key => choice[key] && !validId(choice[key])) ||
-          (choice.action && choice.action !== "dispatch")) {
+          (choice.action && !["dispatch", "random"].includes(choice.action)) ||
+          (choice.missionId != null && (!validId(choice.missionId) || choice.action !== "dispatch"))) {
         throw new Error("Condition, conséquence ou action invalide dans « " + node.id + " ».");
       }
     }
@@ -125,15 +126,29 @@ function imageField(label, value, edit, presets) {
 }
 
 export class CampaignEditor {
-  constructor(campaign, { save, close, preview, confirm }) {
+  constructor(campaign, { contracts = [], save, close, preview, confirm }) {
     this.draft = structuredClone(campaign);
     this.selected = campaign.start;
-    Object.assign(this, { save, close, preview, confirm });
+    Object.assign(this, { contracts, save, close, preview, confirm });
   }
 
   mount(container) {
     this.container = container;
     this.render();
+  }
+
+  transition(choice) {
+    const options = [["", "Dialogue"], ["dispatch", "Dispatch libre"], ["random", "Mission aléatoire"]];
+    for (const contract of this.contracts) {
+      options.push(["mission:" + contract.id, contract.client + " · " + contract.priority + " · " + contract.area]);
+    }
+    const current = choice.missionId ? "mission:" + choice.missionId : choice.action ?? "";
+    if (!options.some(([key]) => key === current)) options.push([current, "Mission introuvable · " + choice.missionId]);
+    return select("Transition", current, options, value => {
+      choice.action = value.startsWith("mission:") ? "dispatch" : value;
+      if (value.startsWith("mission:")) choice.missionId = value.slice(8);
+      else delete choice.missionId;
+    });
   }
 
   render() {
@@ -194,13 +209,13 @@ export class CampaignEditor {
             el("li", {}, "Sur « Ouvrir le canal aux civils », écris civils dans « Poser le marqueur ». Cliquer ce choix rend civils actif."),
             el("li", {}, "Sur un choix ultérieur, écris civils dans « Marqueur requis ». Ce choix ne s’affiche que si civils est actif."),
             el("li", {}, "Écris civils dans « Effacer le marqueur » si le choix doit le désactiver pour les scènes suivantes. Laisse les champs vides pour un choix ordinaire.")),
-          el("p", {}, "Pour reprendre sur une scène précise, sélectionne-la dans le créateur de missions, pour la réussite et pour l’échec.")),
+          el("p", {}, "Dans Transition, choisis un contrat, « Mission aléatoire » pour tirer un seul appel ou « Dispatch libre » pour laisser le joueur choisir. Les scènes de réussite et d’échec définies dans la mission ont priorité sur la destination du choix.")),
         node.choices.map((choice, index) => el("fieldset", {},
           el("legend", {}, "Choix " + (index + 1)),
           field("Texte du choix", choice.label, value => { choice.label = value; }),
           el("div", { className: "lr-pair" },
             select("Destination", choice.next, targets, value => { choice.next = value; }),
-            select("Transition", choice.action ?? "", [["", "Dialogue"], ["dispatch", "Mission, puis destination"]], value => { choice.action = value; })),
+            this.transition(choice)),
           el("div", { className: "lr-triple" },
             ...[["require", "Marqueur requis"], ["set", "Poser le marqueur"], ["clear", "Effacer le marqueur"]].map(([key, label]) =>
               field(label, choice[key], value => { choice[key] = value.trim(); }))),
