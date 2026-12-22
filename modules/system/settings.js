@@ -1,3 +1,4 @@
+import { developer } from "../../edition.mjs";
 import CPR from "./config.js";
 import CPRCompendiaSettings from "../apps/cpr-compendia-settings.js";
 import LOGGER from "../utils/cpr-logger.js";
@@ -261,7 +262,7 @@ const registerSystemSettings = () => {
     name: "CPR.settings.debugLogs.name",
     hint: "CPR.settings.debugLogs.hint",
     scope: "client",
-    config: true,
+    config: developer,
     type: Boolean,
     default: false,
     onChange: (value) => {
@@ -273,7 +274,7 @@ const registerSystemSettings = () => {
     name: "CPR.settings.debugElements.name",
     hint: "CPR.settings.debugElements.hint",
     scope: "client",
-    config: true,
+    config: developer,
     type: Boolean,
     default: false,
     onChange: (value) => {
@@ -285,7 +286,7 @@ const registerSystemSettings = () => {
     name: "CPR.settings.traceLogs.name",
     hint: "CPR.settings.traceLogs.hint",
     scope: "client",
-    config: true,
+    config: developer,
     type: Boolean,
     default: false,
     onChange: (value) => {
@@ -298,7 +299,7 @@ const registerSystemSettings = () => {
     name: "CPR.settings.systemDataModelVersion.name",
     hint: "CPR.settings.systemDataModelVersion.hint",
     scope: "world",
-    config: true,
+    config: developer,
     type: String,
     default: "newCprWorld",
     onChange: (value) => {

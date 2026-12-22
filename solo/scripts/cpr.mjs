@@ -28,7 +28,7 @@ const roles = {
 };
 export function crewEquipment(id) {
   const {stats,weapon,sp,implant} = roles[id];
-  return {ref:stats[1],tech:stats[3],move:stats[7],body:stats[8],sp,implant,gun:weapons[weapon],weapon:weapons[weapon].name};
+  return {maxHp:10+5*Math.ceil((stats[8]+stats[5])/2),ref:stats[1],tech:stats[3],move:stats[7],body:stats[8],sp,implant,gun:weapons[weapon],weapon:weapons[weapon].name};
 }
 const threats = [
   { stats: [3,5,5,3,4,3,3,5,3,3], weapon: "pistol", sp: 4, skills: { Handgun: 3, Evasion: 2 } },
@@ -131,6 +131,9 @@ export async function roster(tactical, contract) {
   }
   for (const entry of entries) {
     const actor = byKey.get(entry.key);
+    if (entry.key === "client-random" && (actor.name !== entry.name || actor.system.information.description !== entry.bio)) {
+      await actor.update({ name: entry.name, "system.information.alias": entry.name, "system.information.description": entry.bio });
+    }
     const weapon = actor.itemTypes.weapon.find(item => item.getFlag(ID, "primary"));
     await alignWeaponTable(weapon);
     if (/^systems\/trauma-team\/solo\/assets\/(?:rook|suture|echo|hostile|client)\.png$/.test(actor.img)) {
@@ -176,17 +179,17 @@ function findSkill(actor, aliases) {
   return actor.itemTypes.skill.find(skill => names.includes(normalize(skill.name)));
 }
 
-export async function stabilizePatient(actor, patient, bonus = 0) {
+export async function stabilizeClient(actor, client, bonus = 0) {
   const skills = [["First Aid", "Premiers secours", "Premiers soins"], ["Paramedic", "Assistance médicale"]]
     .map(names => findSkill(actor, names)).filter(Boolean);
   const skill = skills.sort((a, b) => b.system.level - a.system.level)[0];
-  const hp = health(patient);
+  const hp = health(client);
   const defense = hp.value <= 0 ? 15 : hp.value < Math.ceil(hp.max / 2) ? 13 : 10;
   if (!skill) return { defense, total: null, success: false };
   const roll = skill.createRoll("skill", actor);
   await roll.roll();
   const total = roll.resultTotal + bonus;
-  if (total > defense && hp.value <= 0) await patient.update({ [HP]: 1 });
+  if (total > defense && hp.value <= 0) await client.update({ [HP]: 1 });
   return { defense, total, success: total > defense };
 }
 
@@ -205,7 +208,7 @@ async function rollCPR(test, silent) {
   test._computeResult();
 }
 
-export async function buildAttack(source, victim, meters, aimed, evade, silent = false, targetEnemy = false, kit) {
+export async function buildAttack(source, victim, meters, aimed, silent = false, targetEnemy = false, kit, cover = 0, penalty = 0) {
   const actor = source.actor;
   const item = weaponOf(actor);
   if (!item?.system.magazine.value) return null;
@@ -222,14 +225,15 @@ export async function buildAttack(source, victim, meters, aimed, evade, silent =
   }
   if (!Number.isFinite(dv)) throw new Error("Table de difficulté introuvable pour « " + item.name + " ».");
   let defense = dv;
-  if (evade && victim.actor.getStat("ref") >= 8) {
+  if (victim.actor.getStat("ref") >= 8) {
     const skill = findSkill(victim.actor, ["Evasion", "Esquive"]);
     const roll = skill?.createRoll("skill", victim.actor);
-    if (roll) { await rollCPR(roll, silent || targetEnemy); defense = roll.resultTotal; }
+    if (roll) { await rollCPR(roll, silent || targetEnemy); defense = Math.max(dv, roll.resultTotal); }
   }
+  defense += cover;
   const attack = item.createRoll(aimed ? "aimed" : "attack", actor);
   await rollCPR(attack, silent);
-  const total = attack.resultTotal + (aimed ? kit?.bonus.aim??0 : 0)
+  const total = attack.resultTotal - penalty + (aimed ? kit?.bonus.aim??0 : 0)
     + Math.max(kit?.bonus.hit??0,kit?.mode==="Smart"?1:0) + (kit?.gun?.quality==="excellent"?1:0);
   const hit = total > defense;
   let damage;
@@ -238,7 +242,7 @@ export async function buildAttack(source, victim, meters, aimed, evade, silent =
     Hooks.callAll("cprCombatAutomation.configureDamage", options);
     const roll = item.createRoll("damage", actor, { targetTokenUuid: victim.uuid, damageType: aimed ? "aimed" : "damage", ignoreForcedAutofire: options.useWeaponDamage });
     Hooks.callAll("cprCombatAutomation.prepareDamage", {
-      roll, attackType, margin: total - defense, dvMargin: total - dv,
+      roll, attackType, margin: total - defense, dvMargin: total - dv - cover,
       skillRank: actor.getSkillLevel(item.system.weaponSkill), useWeaponDamage: options.useWeaponDamage
     });
     if (kit?.gun?.en==="Constitutional Arms Unity" && aimed) roll.formula="4d6";
@@ -262,7 +266,7 @@ export async function buildAttack(source, victim, meters, aimed, evade, silent =
     }
   }
   await item.update({ [MAG]: Math.max(0,item.system.magazine.value - (kit?.gun?.cost??1)) });
-  return { attackType, attack: total, defense, damage, burst };
+  return { attackType, attack: total, defense, cover, penalty, damage, burst };
 }
 
 async function addCriticalInjury(actor, location) {

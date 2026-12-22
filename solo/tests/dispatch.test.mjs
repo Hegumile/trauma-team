@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { CONTRACTS, QUARTERS, buildMission, randomMission, newRun, pickChoice, report } from "../scripts/game.mjs";
-import { contractsFor, dispatchContracts } from "../scripts/operations.mjs";
+import { assignPlan, contractsFor, dispatchContracts } from "../scripts/operations.mjs";
 import { validateCampaign } from "../scripts/editor.mjs";
 
 const mission = { ...CONTRACTS[0], id: "mission-test", successNode: "merci", failureNode: "perte" };
@@ -79,10 +79,11 @@ test("Le tirage dissocie client, quartier et difficulté et fige le plan personn
   const client = { ...mission, client: "Test", clientImage: "assets/test.png" };
   const data = { contracts: [client], plans: [{ id: "test", name: "Toit", rows }] };
   for (const [index, tier] of CONTRACTS.entries()) {
-    const rolls = [index / 3, 0.99, 0, 0.99];
+    const rolls = [index / 3, 0.99, 0, 0, 0.99];
     const contract = randomMission(data, () => rolls.shift() ?? 0.5);
-    assert.equal(contract.client, client.client);
-    assert.equal(contract.clientImage, client.clientImage);
+    assert.equal(contract.client, "Malik Vega");
+    assert.equal(contract.clientImage, undefined);
+    assert.equal(contract.portrait, undefined);
     assert.equal(contract.successNode, undefined);
     assert.equal(contract.area, QUARTERS[0].area);
     assert.deepEqual(contract.pin, QUARTERS[0].pin);
@@ -93,6 +94,24 @@ test("Le tirage dissocie client, quartier et difficulté et fige le plan personn
     assert.notEqual(contract.plan, rows);
     const tactical = buildMission(contract, contract.seed, 0);
     assert.equal(tactical.width, 7);
-    assert.equal(tactical.enemies.length, tier.threats);
+    assert.equal(tactical.enemies.length, [4, 6, 8][index]);
   }
+});
+
+test("Le didacticiel du plan complète les phases du contrat sans modifier le brouillon", () => {
+  const contract = { ...mission, planId: "toit", tutorials: { flight: true, tactical: false } };
+  const plan = { id: "toit", rows: ["..."], tutorials: { tactical: true } };
+  const snapshot = assignPlan(contract, { plans: [plan] });
+  assert.deepEqual(snapshot.tutorials, { flight: true, tactical: true });
+  assert.equal(contract.tutorials.tactical, false);
+  assert.equal(assignPlan(mission, {}).tutorials, undefined);
+  assert.equal(randomMission({ plans: [plan] }, () => 0.9).tutorials.tactical, true);
+});
+
+test("Le didacticiel narratif reste attaché à la scène après import", () => {
+  const draft = structuredClone(campaign);
+  draft.nodes[0].tutorials = { novel: true };
+  const imported = validateCampaign(JSON.parse(JSON.stringify(draft)));
+  assert.equal(imported.nodes[0].tutorials.novel, true);
+  assert.equal(imported.nodes[1].tutorials, undefined);
 });

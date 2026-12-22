@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { CREW, CONTRACTS, buildMission, report, resolveVictim, humanityOf } from "../scripts/game.mjs";
+import { canDeploy, changeKit, deploy, heal, healingCost, offers, stock } from "../scripts/armory.mjs";
+
+test("Deux missions, démission, réserve et soins individuels", () => {
+  const run = {phase:"dispatch",credits:10000,history:[],flags:{},sorties:0};
+  const item = offers("rook").find(r=>offers("patch").includes(r));
+  changeKit(run,"rook",item.id,"buy");
+  const balance = run.credits;
+  const roster = [CREW[0],CREW[3],CREW[5]];
+  const mission = state => buildMission(CONTRACTS[0],42,0,roster.map(u=>deploy(state,u)));
+  run.phase = "tactical";
+  const t = run.tactical = mission(run);
+  const [rook,patch,kite] = t.team;
+  run.personnel = {rook:{humanity:4}, echo:{humanity:23}};
+  patch.hp = 7;
+  kite.hp = 0;
+  const victims = t.victims.filter(v=>v.id!=="client");
+  function decide(v,help,rolls) {
+    Object.assign(v,{identified:true,insured:false});
+    Object.assign(patch,{action:true,pos:v.pos});
+    resolveVictim(run,patch,v.id,help,()=>rolls.shift());
+  }
+  decide(victims[0],false,[0.99,0,0.5]);
+  assert.deepEqual(t.team.map(u=>humanityOf(run,u.id)),[0,49,46]);
+  decide(victims[1],true,[0.99,0]);
+  assert.deepEqual(t.team.map(u=>humanityOf(run,u.id)),[0,55,47]);
+  assert.equal(humanityOf(run,"echo"),23);
+  report(run,CONTRACTS[0],false,"Test");
+  const saved = JSON.parse(JSON.stringify(run));
+  saved.phase = "dispatch";
+  assert.equal(saved.credits,balance-100);
+  assert.equal(stock(saved,item),1);
+  assert.equal(canDeploy(saved,rook.id),false);
+  assert.throws(()=>changeKit(saved,rook.id,item.id,"equip"));
+  changeKit(saved,patch.id,item.id,"equip");
+  assert.equal(stock(saved,item),0);
+  assert.equal(canDeploy(saved,kite.id),false);
+  assert.throws(()=>heal({...saved,credits:0},kite.id));
+  const before = saved.credits;
+  heal(saved,kite.id);
+  assert.equal(saved.credits,before-healingCost);
+  assert.throws(()=>heal(saved,kite.id));
+  assert.equal(canDeploy(saved,kite.id),true);
+  roster[0] = CREW[2];
+  const next = mission(saved);
+  assert.equal(next.team[1].hp,7);
+  assert.equal(next.team[2].hp,kite.maxHp);
+  assert.equal(humanityOf(saved,patch.id),55);
+});

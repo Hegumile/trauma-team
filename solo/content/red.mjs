@@ -223,7 +223,7 @@ export default [
 {"id":"GqYz689ddSKQHMen","key":"gear","name":"Agent","en":"Agent","price":100,"page":352,"desc":"Smartphone équipé d'une IA autoadaptative. +2 en Bibliothèque +2 en Habilement et style selon les circonstances."},
 {"id":"IqXTqNGBmSuigIWv","key":"gear","name":"Balise pour traceur","en":"Tracer Button","price":50,"page":354,"desc":"Dispositif permettant d'être traqué à l'aide d'un traceur sur un rayon d'un kilomètre."},
 {"id":"JL6Nf3l7hjzDmJZ5","key":"gear","name":"Jumelles","en":"Binoculars","price":50,"page":352,"desc":"Doublent ou triplent la taille de ce que vous voyez."},
-{"id":"KF1c9BEkThuDVZb4","key":"gear","name":"Cryopompe","en":"Cryopump","price":5000,"page":353,"desc":"Medtech uniquement. Une action pour placer un patient volontaire ou inconscient en stase. Suspend les jets contre la mort jusqu’à une semaine, couvert de 15 PS, chirurgie possible. Une charge, recharge 50 €$."},
+{"id":"KF1c9BEkThuDVZb4","key":"gear","name":"Cryopompe","en":"Cryopump","price":5000,"page":353,"desc":"Medtech uniquement. Une action pour placer un client volontaire ou inconscient en stase. Suspend les jets contre la mort jusqu’à une semaine, couvert de 15 PS, chirurgie possible. Une charge, recharge 50 €$."},
 {"id":"LKAYRh3Oecskc6kH","key":"gear","name":"Puce Mémoire","en":"Memory Chip","price":10,"page":354,"desc":"Support de stockage standard."},
 {"id":"LTxStSIeRegbtZpd","key":"gear","name":"Respirateur antipollution","en":"Anti-Smog Breathing Mask","price":20,"page":352,"desc":"Filtre les particules d'air toxiques."},
 {"id":"Lo7rXsc5ToQf2KlN","key":"gear","name":"Enregistreur audio","en":"Audio Recorder","price":100,"page":352,"desc":"Enregistre jusqu'à 24 heures d'audio par puce mémoire."},

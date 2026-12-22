@@ -8,9 +8,9 @@
   <a href="https://github.com/Hegumile/trauma-team/releases/latest">Dernière version</a>
 </div>
 
-## Un appel. Trois agents. Un patient à ramener.
+## Un appel. Trois agents. Un client à ramener.
 
-Le dispatch te propose un contrat Platine. Tu as **36 tours** pour stabiliser le patient ou le mettre à bord. Tu peux foncer vers sa position avec Patch, ou envoyer Echo repérer un passage à couvert. Et si ta Navi percute un appareil pendant l’approche, le patient en subit déjà les conséquences.
+Le dispatch te propose un contrat Platine. Tu as **36 tours** pour stabiliser le client ou le mettre à bord. Tu peux foncer vers sa position avec Patch, ou envoyer Echo repérer un passage à couvert. Et si ta Navi percute un appareil pendant l’approche, le client en subit déjà les conséquences.
 
 **Trauma Team — Ligne rouge** mêle pilotage, combat au tour par tour et roman visuel. Le système intègre le moteur Cyberpunk RED, les scènes tactiques, les dialogues et les sons du jeu.
 
@@ -27,7 +27,7 @@ Le dispatch te propose un contrat Platine. Tu as **36 tours** pour stabiliser le
 4. Crée un nouveau monde avec **Trauma Team — Ligne rouge**. Laisse le canevas activé et connecte-toi comme **MJ**. Le menu s’ouvre automatiquement. Choisis **Nouvelle partie**.
 
 > [!TIP]
-> Pour apprivoiser le moniteur avant de décoller, lance **Test des soins** depuis l’accueil. Le profil **Détente** indique le bon module et te laisse le temps de choisir.
+> Pendant les soins, choisis le module adapté à l’alerte, puis appuie sur Espace au signal **MAINTENANT**.
 
 ## Compose ton équipe
 
@@ -36,23 +36,25 @@ Le dispatch te propose un contrat Platine. Tu as **36 tours** pour stabiliser le
 | **Rook** | **Suture** | **Echo** | **Patch** | **Fuse** | **Kite** |
 | Assaut | Médecin | Éclaireuse | Secours mobile | Appui lourd | Infiltration |
 
-Choisis trois agents au dispatch. **Suture et Patch** peuvent stabiliser le patient sur place et arrêter le compte à rebours. Après chaque sortie, dépense tes primes à [l’armurerie](solo/README.md#armurerie-du-dispatch) et répartis les équipements entre les agents.
+Choisis trois agents au dispatch. **Suture et Patch** peuvent stabiliser le client sur place et arrêter le compte à rebours. Après chaque sortie, dépense tes primes à [l’armurerie](solo/README.md#armurerie-du-dispatch) et répartis les équipements entre les agents.
 
 ## Du décollage au débriefing
 
 | Phase | Objectif | Commandes |
 | --- | --- | --- |
 | **Approche** | Pilote la Navi entre les appareils cerclés d’orange. | Flèches, `ZQSD` ou clic |
-| **Intervention** | Repère le client, utilise les couverts et ouvre un chemin de repli. | `1` `2` `3` pour sélectionner, `M` pour bouger, `T` pour tirer, `R` pour recharger |
-| **Extraction** | Porte le patient jusqu’à la zone verte. | **Embarquer le patient** |
+| **Intervention** | Repère le client, utilise les couverts et ouvre un chemin de repli. | `1` `2` `3` pour sélectionner, `M` pour bouger, `T` pour tirer, `R` pour recharger (toute l’action) |
+| **Extraction** | Porte le client jusqu’à la zone verte. | **Embarquer le client** |
 | **Transit médical** | Sélectionne le module demandé et déclenche l’impulsion dans la zone verte. | `1` `2` `3` puis `Espace` |
 
-Le débriefing calcule ta prime et reprend le récit. Pour écrire ta propre campagne, relie les [dialogues à embranchements](solo/README.md#créer-un-récit) à tes [niveaux et contrats](solo/README.md#créer-un-niveau-et-un-contrat).
+Le débriefing calcule ta prime et reprend le récit. Dans l’édition de développement locale, pour écrire ta propre campagne, relie les [dialogues à embranchements](solo/README.md#créer-un-récit) à tes [niveaux et contrats](solo/README.md#créer-un-niveau-et-un-contrat).
 
 <details>
 <summary><strong>Installation locale et développement</strong></summary>
 
 La branche <code>main</code> contient les évolutions en cours. Le manifeste ci-dessus installe la dernière version publiée, qui peut différer de cette présentation.
+
+Le manifeste installe l’édition joueur, sans les éditeurs, les commandes de débogage ni l’entraînement aux soins.
 
 Pour essayer les sources, place le dépôt dans <code>Data/systems/trauma-team</code> et vérifie que <a href="system.json">system.json</a> se trouve à la racine de ce dossier. Redémarre Foundry et crée un monde de test. Le manifeste indique Foundry 14.359 comme version minimale. Le projet est développé sur 14.366.
 

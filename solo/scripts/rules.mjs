@@ -33,6 +33,35 @@ export function standardDV(type, meters) {
 
 export const shotCapacity = rof => Number(rof) === 2 ? 2 : 1;
 
+// Movement is in breadth-first order, so equal scores favour fewer steps.
+export function firingPosition(unit, movement, enemies, weaponType, measure, clear, cover = () => 0) {
+  const type = weaponType(unit);
+  if (!rowFor(type)) return;
+  const threats = enemies.map(enemy => [enemy, weaponType(enemy)]);
+  let best, bestScore = -Infinity, bestDV = Infinity;
+  for (const pos of [unit.pos, ...movement]) {
+    const shooter = { ...unit, pos, inCover: pos === unit.pos && unit.inCover };
+    let attack = Infinity, exposure = 0;
+    for (const [enemy, gun] of threats) {
+      const meters = measure(pos, enemy.pos);
+      const dv = standardDV(type, meters);
+      if (dv != null && dv < attack && clear(shooter, enemy)) attack = Math.min(attack, dv + cover(shooter, enemy));
+      if (!enemy.ammo || !clear(enemy, shooter)) continue;
+      const incoming = standardDV(gun, meters);
+      // 35 is the hardest standard shot. Count unknown tables conservatively.
+      if (incoming !== null) exposure += Math.max(0, 36 - (incoming ?? 13) - cover(enemy, shooter));
+    }
+    if (!Number.isFinite(attack)) continue;
+    const score = 36 - attack - exposure;
+    if (score > bestScore || (score === bestScore && attack < bestDV)) {
+      best = pos;
+      bestScore = score;
+      bestDV = attack;
+    }
+  }
+  return best;
+}
+
 export function shotsAvailable(unit, aimed = false) {
   if (!unit?.ammo) return 0;
   if (unit.action) return aimed ? 1 : shotCapacity(unit.rof);

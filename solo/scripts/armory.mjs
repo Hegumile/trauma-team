@@ -1,6 +1,6 @@
 import red from "../content/red.mjs";
 import cemk from "../content/cemk.mjs";
-import { CREW } from "./game.mjs";
+import { CREW, humanityOf } from "./game.mjs";
 import { crewEquipment } from "./cpr.mjs";
 
 export const categories = { weapons:"Armes", cyberware:"Implants", gear:"Matériel", armor:"Protections", ammo:"Munitions",
@@ -87,7 +87,7 @@ export function conflicts(a,b) {
 }
 export function changeKit(run,id,key,action) {
   const r = index.get(key);
-  if(run.phase!=="dispatch" || !r?.access.includes(id)) throw Error("Dotation non autorisée.");
+  if(run.phase!=="dispatch" || !humanityOf(run,id) || !r?.access.includes(id)) throw Error("Dotation non autorisée.");
   const items = worn(run,id);
   if(action==="remove" && items.includes(r)) {
     run.armory[id]=items.filter(x=>x!==r).map(x=>x.id);
@@ -124,7 +124,25 @@ export function loadout(run,id) {
   const penalty=Math.max(body?.penalty??0,head?.penalty??0);
   return {bonus,gun,body,head,ammo,capacity,mode,penalty,inventory,ids:items.map(x=>x.id)};
 }
+export const healingCost = 100;
+export function healthOf(run,id) {
+  const agent = run.personnel?.[id];
+  const maxHp = agent?.maxHp ?? crewEquipment(id).maxHp;
+  return {hp:agent?.hp ?? maxHp, maxHp};
+}
+export function canDeploy(run,id) {
+  return CREW.some(u=>u.id===id) && humanityOf(run,id)>0 && healthOf(run,id).hp>0;
+}
+export function heal(run,id) {
+  const {hp,maxHp} = healthOf(run,id);
+  if (run.phase !== "dispatch" || !humanityOf(run,id) || hp >= maxHp ||
+      !Number.isFinite(run.credits) || run.credits < healingCost) throw Error("Soins impossibles.");
+  run.credits -= healingCost;
+  run.personnel[id].hp = maxHp;
+}
+
 export function deploy(run,unit) {
+  unit = {...unit,...healthOf(run,unit.id)};
   const kit=loadout(run,unit.id);
   if(!kit.ids.length) return unit;
   return {...unit,kit,vision:(unit.vision??7)+(kit.bonus.vision??0)};

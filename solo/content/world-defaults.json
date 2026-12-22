@@ -1,8 +1,59 @@
 {
-  "cursor": "systems/trauma-team/solo/assets/cyan-cursor.png",
+  "cursor": "systems/trauma-team/solo/assets/imported/cursor.png",
   "combatTrack": "systems/trauma-team/solo/assets/imported/Cyberpunk 2077 Combat Music - Downloaded by theYouTubeTool.com.mp3",
   "operations": {
     "contracts": [
+      {
+        "id": "tanner",
+        "client": "Iris Tanner",
+        "portrait": "iris-tanner",
+        "area": "Little China",
+        "theme": "watson",
+        "pin": [
+          52,
+          27.5
+        ],
+        "priority": "Argent",
+        "details": "Une technicienne est coincée dans un bloc résidentiel verrouillé.",
+        "threats": 2,
+        "reward": 650,
+        "triage": [
+          "hémorragie",
+          "respiration",
+          "hémorragie"
+        ],
+        "successNode": "scene-6",
+        "roundLimit": 22,
+        "tutorials": {
+          "dispatch": true,
+          "flight": true,
+          "tactical": true,
+          "care": true,
+          "report": true
+        }
+      },
+      {
+        "id": "rao",
+        "client": "Niko Rao",
+        "portrait": "niko-rao",
+        "area": "Charter Hill",
+        "pin": [
+          81.5,
+          50.4
+        ],
+        "theme": "westbrook",
+        "priority": "Or",
+        "details": "Un cadre blessé a disparu des caméras d’un étage privatisé.",
+        "threats": 3,
+        "reward": 1100,
+        "triage": [
+          "respiration",
+          "choc",
+          "hémorragie"
+        ],
+        "roundLimit": 20,
+        "successNode": "scene-6"
+      },
       {
         "id": "sato",
         "client": "Akari Sato",
@@ -21,11 +72,57 @@
           "choc",
           "hémorragie",
           "respiration",
-          "choc"
+          "fibrillation"
         ],
-        "successNode": "scene-6"
+        "successNode": "scene-6",
+        "roundLimit": 18
       }
-    ]
+    ],
+    "defaultsByTier": {
+      "Argent": {
+        "threats": 4,
+        "reward": 650,
+        "triage": [
+          "hémorragie",
+          "respiration",
+          "hémorragie"
+        ],
+        "roundLimit": null,
+        "tutorials": {},
+        "applyRandom": true,
+        "priority": "Argent",
+        "difficulty": 1
+      },
+      "Or": {
+        "threats": 6,
+        "reward": 1100,
+        "triage": [
+          "respiration",
+          "choc",
+          "hémorragie"
+        ],
+        "roundLimit": null,
+        "tutorials": {},
+        "applyRandom": true,
+        "priority": "Or",
+        "difficulty": 2
+      },
+      "Platine": {
+        "threats": 8,
+        "reward": 1800,
+        "triage": [
+          "choc",
+          "hémorragie",
+          "respiration",
+          "fibrillation"
+        ],
+        "roundLimit": null,
+        "tutorials": {},
+        "applyRandom": true,
+        "priority": "Platine",
+        "difficulty": 3
+      }
+    }
   },
   "campaign": {
     "version": 1,
@@ -42,10 +139,14 @@
         "choices": [
           {
             "label": "Aller voir Vex",
-            "next": "scene-2"
+            "next": "scene-2",
+            "action": ""
           }
         ],
-        "image": "systems/trauma-team/solo/assets/imported/1-CP77_Night_City_Medical_Center_(Little_China)_01.jpg"
+        "image": "systems/trauma-team/solo/assets/imported/1-CP77_Night_City_Medical_Center_(Little_China)_01.jpg",
+        "tutorials": {
+          "novel": true
+        }
       },
       {
         "id": "scene-2",
@@ -73,7 +174,8 @@
             "next": "scene-3",
             "action": "dispatch",
             "require": "",
-            "set": ""
+            "set": "",
+            "missionId": "tanner"
           }
         ],
         "portrait": "systems/trauma-team/solo/assets/portraits/suture-sans-casque.png",
@@ -113,9 +215,9 @@
         "text": "Bien joué mon gars ! t'a géré.\nTu peux compter sur nous pour t'obéir à la lettre, mais on compte sur toi pour être à la hauteur.\n\nJe crois qu'un costard veux te parler",
         "choices": [
           {
-            "label": "Continuer",
-            "next": "scene-4",
-            "require": "sauvetage"
+            "label": "Partir en mission",
+            "next": "scene-6",
+            "action": "random"
           }
         ],
         "portrait": "systems/trauma-team/solo/assets/portraits/rook-sans-casque.png",

@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildMission, CONTRACTS, distance, flood, reachable, turretTarget, units, visibleCells } from "../scripts/game.mjs";
+import { buildMission, canExtract, canShoot, CONTRACTS, distance, flood, reachable, turretTarget, units, visibleCells } from "../scripts/game.mjs";
+
+test("La Navi laisse voir les personnages mais bloque leurs tirs dans les deux sens", () => {
+  const member = { hp: 1, pos: 5 }, enemy = { hp: 1, pos: 9 };
+  const t = { width: 5, height: 3, cells: Array(15).fill("."), team: [member],
+    navi: { pos: 6, footprint: [6, 7] }, enemies: [enemy] };
+  assert.ok(visibleCells(t, false).has(enemy.pos));
+  assert.equal(canShoot(t, member, enemy), false);
+  assert.equal(canShoot(t, enemy, member), false);
+  assert.equal(canShoot(t, member, { hp: 1, pos: 0 }), true);
+  assert.equal(canShoot(t, { hp: 1, pos: 0 }, { hp: 1, pos: 12 }), false);
+  assert.equal(turretTarget({ ...t, round: 1, navi: { ...t.navi, vision: 5 } }, () => true), enemy);
+});
 
 test("La Navi laisse les objectifs accessibles dans les trois tailles de carte", () => {
   for (const contract of CONTRACTS) for (let seed = 1; seed <= 100; seed++) {
@@ -10,7 +22,7 @@ test("La Navi laisse les objectifs accessibles dans les trois tailles de carte",
     assert.equal(Math.min(...hull.map(pos => distance(pos, t.exit, t))), 1);
     const paths = flood(t, t.exit);
     assert.equal(paths.size, t.cells.filter(tile => tile === ".").length - hull.length);
-    for (const pos of [t.patient, ...units(t).map(unit => unit.pos)]) assert.ok(paths.has(pos));
+    for (const pos of [t.client, ...units(t).map(unit => unit.pos)]) assert.ok(paths.has(pos));
     const moves = reachable(t, t.team[0], 12);
     for (const pos of hull) {
       assert.equal(t.cells[pos], ".");
@@ -35,6 +47,16 @@ test("La tourelle respecte la visibilité, les collisions et la cadence après s
   assert.equal(turretTarget(t, clear), near);
   for (const tile of ["#", "b", "c"]) {
     t.cells[t.exit] = tile;
-    assert.equal(turretTarget(t, clear), undefined);
+    assert.equal(turretTarget(t, clear), tile === "#" ? undefined : near);
+  }
+});
+
+test("Embarquement tout autour de la Navi, coins compris", () => {
+  const carrier = {id: 1, hp: 1};
+  const t = {width: 6, height: 6, integrity: 1, team: [carrier], carrier: 1,
+    exit: 13, navi: {footprint: [14,15,20,21]}};
+  for (let pos = 0; pos < 36; pos++) {
+    carrier.pos = pos;
+    assert.equal(canExtract(t), [7,8,9,10,13,16,19,22,25,26,27,28].includes(pos));
   }
 });

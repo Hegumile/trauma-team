@@ -1,3 +1,4 @@
+import { clips, medicalClips, medicalSound, sampleRate } from "./medical-audio.mjs";
 const ID = "trauma-team";
 const shotPath = "systems/trauma-team/solo/assets/long-gun-shot-fx.wav";
 const shotOnset = 0.036;
@@ -44,6 +45,11 @@ export class SoloAudio {
       const samples = this.noise.getChannelData(0);
       for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
       const context = this.context;
+      void fetch(foundry.utils.getRoute("systems/trauma-team/solo/assets/navi-medical.wav"))
+        .then(response => response.arrayBuffer())
+        .then(data => context.decodeAudioData(data))
+        .then(buffer => { this.medicalBank = buffer; })
+        .catch(() => {}); // Procedural fallback for missing or unsupported audio.
       void fetch(foundry.utils.getRoute(shotPath)).then(response => {
         if (!response.ok) throw new Error("Son de tir indisponible");
         return response.arrayBuffer();
@@ -161,9 +167,20 @@ export class SoloAudio {
     this.media = media;
     media.loop = true;
     media.volume = 0.21;
-    const fallback = () => { if (this.media === media) { this.media = null; this.loop(key); } };
-    media.addEventListener("error", fallback, { once: true });
-    void media.play().catch(fallback);
+    media.addEventListener("error", () => this.trackFailed(media), { once: true });
+    this.playTrack(media);
+  }
+
+  playTrack(media) {
+    void media.play().catch(error => {
+      if (error?.name !== "AbortError") this.trackFailed(media);
+    });
+  }
+
+  trackFailed(media) {
+    if (this.media !== media) return;
+    this.media = null;
+    this.loop(this.current);
   }
 
   loop(key) {
@@ -171,7 +188,7 @@ export class SoloAudio {
     const track = tracks[key];
     let index = 0, next = this.context.currentTime + 0.02;
     this.timer = window.setInterval(() => {
-      if (this.context.state !== "running") return;
+      if (this.muted || this.context.state !== "running") return;
       next = Math.max(next, this.context.currentTime);
       while (next < this.context.currentTime + 0.14) {
         const note = track.notes[index % track.notes.length];
@@ -197,15 +214,76 @@ export class SoloAudio {
     this.current = null;
   }
 
+  // Driven by the care animation frame so the monitor stops with the simulation.
+  medicalBeat(integrity, alarm, remaining) {
+    const critical = integrity < 30;
+    const urgent = remaining < 1800;
+    const interval = Math.max(310, 540 + integrity * 4 - (alarm ? 100 : 0) - (urgent ? 170 : 0));
+    this.beatIndex = (this.beatIndex ?? 0) + 1;
+    this.playMedical("beat", {critical,urgent,alarm,cycle:this.beatIndex});
+    return interval * (.965 + Math.random()*.07);
+  }
+
+  playMedical(event, options) {
+    if (this.muted || this.context?.state !== "running") return;
+    if (this.medicalBank) {
+      for (const [name, volume, delay=0, rate=1] of medicalClips(event,options)) {
+        const [offset,length] = clips[name];
+        const source = this.context.createBufferSource();
+        const gain = this.context.createGain();
+        source.buffer = this.medicalBank;
+        source.playbackRate.value = rate;
+        gain.gain.value = volume;
+        source.connect(gain).connect(this.context.destination);
+        this.trackMedical(source,event,options);
+        source.start(this.context.currentTime+delay,offset,length);
+      }
+      return;
+    }
+    const samples = medicalSound(event,options);
+    const buffer = this.context.createBuffer(1,samples.length,sampleRate);
+    buffer.copyToChannel(samples,0);
+    const source = this.context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.context.destination);
+    this.trackMedical(source,event,options);
+    source.start();
+  }
+
+  trackMedical(source,event,options) {
+    (this.medicalSources ??= new Set()).add(source);
+    source.onended = () => this.medicalSources.delete(source);
+    if (event === "device" && !options.firing) this.priming = source;
+  }
+
+  medicalAlert(key) {
+    this.playMedical("alert",{key});
+  }
+
+  medicalDevice(key, firing = false) {
+    if (firing && this.medicalSources?.has(this.priming)) this.priming.stop();
+    this.playMedical("device",{key,firing});
+  }
+
+  medicalCue(success) {
+    this.playMedical(success ? "success" : "failure");
+  }
+
   toggle() {
     this.muted = !this.muted;
     void game.settings.set(ID, "muted", this.muted).catch(console.warn);
-    if (this.muted) this.stop();
-    else { this.activate(); this.stage(this.active); }
+    if (this.muted) return this.stop({ preserveTrack: true });
+    this.activate();
+    const paused = this.media;
+    this.stage(this.active);
+    if (paused && this.media === paused) this.playTrack(paused);
+    else if (!this.media) this.loop(this.current);
   }
 
-  stop() {
-    this.stopTrack();
+  stop({ preserveTrack = false } = {}) {
+    for (const source of this.medicalSources ?? []) source.stop();
+    if (preserveTrack) this.media?.pause();
+    else this.stopTrack();
     for (const media of this.shortSounds) media.pause();
     this.shortSounds.clear();
     if (this.context && this.context.state !== "closed") void this.context.suspend().catch(() => {});

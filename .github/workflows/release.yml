@@ -13,7 +13,8 @@ jobs:
       - name: Package system
         run: |
           mkdir -p /tmp/trauma-team
-          rsync -a --exclude=.git --exclude=.github --exclude='*/LOCK' --exclude='*/LOG*' ./ /tmp/trauma-team/
+          rsync -a --exclude=developer.local.mjs --exclude=.git --exclude=.github --exclude='*/LOCK' --exclude='*/LOG*' ./ /tmp/trauma-team/
+          node .github/package-player.cjs /tmp/trauma-team
           cd /tmp
           zip -qr "$GITHUB_WORKSPACE/trauma-team.zip" trauma-team
       - uses: softprops/action-gh-release@v2

@@ -1,15 +1,21 @@
+import { developer, togglePlayerPreview } from "../../edition.mjs";
+import { medicalStation, instruments, updateStation } from "./medical-station.mjs";
 import { defaultsReady } from '../../standalone.mjs';
 import {
+  nearbyVictims, identifyVictim, resolveVictim, victimFee,
   CONTRACTS, CREW, buildMission, units, distance, reachable, routeTo, explorationRoutes, canExtractHere, hasContact, visibleCells, scout,
-  log, canShoot, turretTarget, canExtract, advanceEnemy, newRun, pickChoice, report, triageStep, careChallenge, careDefaults, careImpulse,
-  clientPortrait, crewPortrait, dialoguePortrait, missionRoundLimit, roundsRemaining, prepareMissionRounds, advanceMissionRound
+  log, canShoot, turretTarget, canExtract, advanceEnemy, flankTarget, seekCover, throwGrenade, inBlast, adjacentCover, takeCover, coverBonus, COVER, COVER_PENALTY, newRun, pickChoice, report, triageStep, careChallenge, careDefaults, careImpulse,
+  humanityOf, humanityStatus, maxHumanity, recordTeam, clientPortrait, crewPortrait, dialoguePortrait, missionRoundLimit, roundsRemaining, prepareMissionRounds, advanceMissionRound
 } from "./game.mjs";
+import { tutorialDialog } from "./tutorial.mjs";
+import { checkForUpdate } from "./updates.mjs";
 import { available, button, CampaignEditor, element as el, validateCampaign } from "./editor.mjs";
+import { dialogueParts, discoverTerms } from "./lexicon.mjs";
 import { ID, NativeScene } from "./native.mjs";
 import { audioSettings, SoloAudio } from "./audio.mjs";
 import { shotsAvailable } from "./rules.mjs";
 import { armoryView } from "./armory-view.mjs";
-import { deploy, loadout } from "./armory.mjs";
+import { canDeploy, healthOf, heal, healingCost, deploy, loadout } from "./armory.mjs";
 import { crewEquipment } from "./cpr.mjs";
 import { FlightGame, flightDefaults } from "./flight.mjs";
 import { OperationEditor, dispatchContracts, contractsFor, assignPlan } from "./operations.mjs";
@@ -19,11 +25,6 @@ const modulePath = "systems/trauma-team/solo/";
 const title = "Trauma Team — Ligne rouge";
 const primary = "lr-primary";
 const muted = "lr-muted";
-const operations = {
-  hémorragie: ["Débit critique", "Module hémostatique"],
-  respiration: ["Oxygénation basse", "Module respiratoire"],
-  choc: ["Pression instable", "Module de perfusion"]
-};
 const stageNames = {
   careOptions: "Paramètres des soins", menu: "Accueil", novel: "Récit", dispatch: "Dispatch", flight: "Approche", tactical: "Extraction", care: "Transit médical",
   report: "Débriefing", editor: "Éditeur", preview: "Aperçu", missions: "Contrats", levels: "Plans", media: "Médias"
@@ -59,12 +60,14 @@ Hooks.once("init", () => {
   game.settings.register(ID, "muted", { scope: "client", config: false, type: Boolean, default: false });
   game.settings.register(ID, "cursor", { scope: "world", config: false, type: String, default: "", onChange: applyCursor });
   for (const [key, [name, hint]] of Object.entries(audioSettings)) {
-    game.settings.register(ID, key, { name, hint, scope: "world", config: true, type: String, default: "", filePicker: "audio" });
+    game.settings.register(ID, key, { name, hint, scope: "world", config: developer, type: String, default: "", filePicker: "audio" });
   }
 });
 
 Hooks.once("ready", async () => {
-  if (game.system.id !== SYSTEM || !game.user.isGM) return;
+  if (game.system.id !== SYSTEM) return;
+  void checkForUpdate(game.system.version);
+  if (!game.user.isGM) return;
   await defaultsReady;
   applyCursor(game.settings.get(ID, "cursor"));
   const launch = async () => {
@@ -120,6 +123,28 @@ export class SoloGame {
     this.screen = "menu";
     this.root = el("section", { className: "lr-shell", role: "dialog", tabindex: "-1", "aria-label": title });
     this.root.addEventListener("keydown", event => this.handleKeys(event));
+    this.clearEdgeCursor = () => this.root.classList.remove("lr-edge-cursor");
+    this.stopEdgeScroll = () => this.native.stopScroll();
+    this.leaveViewport = () => {
+      this.clearEdgeCursor();
+      this.native.stopScroll();
+    };
+    this.updateEdges = event => {
+      if (event.pointerType !== "mouse" || !this.root.classList.contains("lr-native") ||
+          (!this.root.contains(event.target) && !event.target.closest?.("#board"))) return this.leaveViewport();
+      const { clientX: x, clientY: y } = event;
+      // Observe the panel and the map together without intercepting panel clicks.
+      if (!this.busy && !event.buttons && y >= 62) this.native.scrollAt(x, y);
+      else this.native.stopScroll();
+      if (document.documentElement.style.getPropertyValue("--lr-cursor")) return this.clearEdgeCursor();
+      // Chromium can discard a large cursor when its bitmap crosses the viewport.
+      const right = x + 40 > window.innerWidth;
+      const bottom = y + 48 > window.innerHeight;
+      if (!right && !bottom) return this.clearEdgeCursor();
+      this.root.style.setProperty("--lr-edge-transform",
+        `translate3d(${x - 2}px, ${y - 3}px, 0)`);
+      this.root.classList.add("lr-edge-cursor");
+    };
     this.audio = new SoloAudio();
     this.native = new NativeScene({
       step: () => this.audio.effect("footstepSound"),
@@ -142,6 +167,11 @@ export class SoloGame {
     }
     const save = game.settings.get(ID, "save");
     if (save.version === 1 && save.campaign && stageNames[save.phase]) this.run = structuredClone(save);
+    const tactical = this.run?.tactical;
+    if (tactical && Object.hasOwn(tactical, "patient")) {
+      tactical.client ??= tactical.patient;
+      delete tactical.patient;
+    }
     if (save.crew?.length === 3 && save.crew.every(id => CREW.some(unit => unit.id === id))) this.crew = [...save.crew];
     this.resize = () => { if (this.nativeView) this.native.fit(this.encounter, { immediate: true, force: true }); };
     this.playClick = event => {
@@ -151,6 +181,11 @@ export class SoloGame {
       }
     };
     window.addEventListener("resize", this.resize);
+    document.addEventListener("pointermove", this.updateEdges, true);
+    document.addEventListener("pointerdown", this.stopEdgeScroll, true);
+    document.addEventListener("pointercancel", this.leaveViewport, true);
+    document.documentElement.addEventListener("pointerleave", this.leaveViewport);
+    window.addEventListener("blur", this.leaveViewport);
     document.addEventListener("click", this.playClick, true);
     document.body.append(this.root);
     this.render();
@@ -164,6 +199,11 @@ export class SoloGame {
     this.audio.close();
     document.removeEventListener("click", this.playClick, true);
     window.removeEventListener("resize", this.resize);
+    document.removeEventListener("pointermove", this.updateEdges, true);
+    document.removeEventListener("pointerdown", this.stopEdgeScroll, true);
+    document.removeEventListener("pointercancel", this.leaveViewport, true);
+    document.documentElement.removeEventListener("pointerleave", this.leaveViewport);
+    window.removeEventListener("blur", this.leaveViewport);
     this.root.remove();
     document.querySelector(".lr-launch")?.focus();
   }
@@ -182,6 +222,7 @@ export class SoloGame {
         this.native.focusAction(this.encounter);
       }
       await change();
+      if (this.screen === "play" && this.run) discoverTerms(this.run);
       if (this.run?.phase === "tactical") {
         const opening = !this.nativeView || canvas.scene?.id !== this.native.scene?.id;
         if (opening) await this.land();
@@ -244,9 +285,9 @@ export class SoloGame {
 
   handleKeys(event) {
     if (!this.busy && this.carePulse && (this.careTrial || (this.screen === "play" && this.run?.phase === "care")) && !event.repeat &&
-        !event.target.closest("input,textarea,select") && ["1","2","3"," "].includes(event.key)) {
+        !event.target.closest("input,textarea,select") && ["1","2","3","4"," "].includes(event.key)) {
       if (event.key === " ") this.deliverCarePulse();
-      else this.pickCareModule(Object.keys(operations)[Number(event.key)-1]);
+      else this.pickCareModule(instruments[Number(event.key)-1].key);
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -271,10 +312,11 @@ export class SoloGame {
     if (stage !== "novel" && stage !== "preview") this.lastPortrait = null;
     this.root.classList.toggle("lr-native", stage === "tactical" && Boolean(this.nativeView));
     const page = stage === "preview" && this.test.phase === "dispatch" && this.test.randomMission ? "dispatch" : stage;
+    this.guideTarget = null;
     const host = el("main", { className: "lr-page lr-page-" + page });
     this.root.replaceChildren(...[
       el("header", { className: "lr-top" },
-        el("div", { className: "lr-brand" }, el("span", { "aria-hidden": "true" }, "+"), "LIGNE ROUGE"),
+        el("div", { className: "lr-brand" }, el("span", { "aria-hidden": "true" }, "+"), developer ? "LIGNE ROUGE · DEV" : "LIGNE ROUGE"),
         el("strong", {}, stageNames[stage]),
         row(this.run ? badge(this.run.credits + " €$") : null,
           button(this.audio.muted ? "Son coupé" : "Son actif", () => { this.audio.toggle(); this.render(); },
@@ -284,22 +326,12 @@ export class SoloGame {
       ),
       this.error ? el("p", { className: "lr-error lr-notice", role: "alert" }, this.error) : null,
       stage === "tactical" && this.nativeView ? this.canvasInput() : null,
-      stage === "tactical" && this.nativeView ? el("div", {
-        className: "lr-scroll-right", "aria-hidden": "true",
-        onpointermove: event => {
-          if (!this.busy && !event.buttons && event.pointerType === "mouse") {
-            this.native.scrollAt(event.clientX, event.clientY);
-          }
-        },
-        onpointerdown: () => this.native.stopScroll(),
-        onpointerleave: () => this.native.stopScroll(),
-        onpointercancel: () => this.native.stopScroll()
-      }) : null,
       host
     ].filter(Boolean));
     if (stage === "editor") this.editor.mount(host);
     else if (stage === "missions" || stage === "levels") this.operationEditor.mount(host, stage);
     else host.append(this[stage]());
+    if (!this.busy) this.renderGuide(stage);
     if (stage !== "flight") {
       this.flightGame?.close();
       this.flightGame = null;
@@ -310,10 +342,96 @@ export class SoloGame {
       const { party, movement, targets } = this.tacticalSelection();
       this.native.mark(this.encounter, party, movement, targets);
       this.native.fit(this.encounter);
+      if (!this.busy && party.length === 1) this.renderCover(party[0]);
     }
   }
 
+  renderCover(unit) {
+    const t = this.encounter;
+    const pos = adjacentCover(t, unit);
+    if (pos == null) return;
+    const leaving = Boolean(unit.inCover);
+    const toggle = () => this.transaction(() => {
+      const current = this.member;
+      if (current?.id !== unit.id || Boolean(current.inCover) !== leaving) return;
+      if (leaving) current.inCover = false;
+      else if (!takeCover(this.encounter, current)) return;
+      log(this.encounter, current.name + (leaving ? " quitte le couvert." : " se met à couvert."));
+      if (!leaving) this.mode = "move";
+    });
+    const control = el("div", { className: "lr-cover" },
+      button(leaving ? "Sortir du couvert" : "Se mettre à couvert", toggle,
+        { disabled: !leaving && !unit.action, "aria-describedby": "lr-cover-effects" }),
+      el("div", { id: "lr-cover-effects" },
+        el("strong", {}, leaving ? "Gratuit · fin des effets" : unit.action ? "1 action" : "1 action · indisponible"),
+        el("div", {}, (leaving ? "Actuel · " : "") + "+" + COVER + " défense · −" + COVER_PENALTY + " précision")));
+    this.root.append(control);
+    let lastX, lastY, lastWidth, lastHeight;
+    const follow = () => {
+      if (!control.isConnected) return;
+      if (this.busy) { control.remove(); return; }
+      const { x, y } = this.native.coverAnchor(pos, t);
+      requestAnimationFrame(follow);
+      if (x === lastX && y === lastY && lastWidth === window.innerWidth && lastHeight === window.innerHeight) return;
+      lastX = x;
+      lastY = y;
+      lastWidth = window.innerWidth;
+      lastHeight = window.innerHeight;
+      const width = window.innerWidth - Math.min(350, window.innerWidth * .42);
+      control.hidden = x < 0 || x > width || y > window.innerHeight || y < 0;
+      const left = Math.max(4, Math.min(width - 202, x - 99));
+      control.style.left = left + "px";
+      control.style.top = Math.max(66, y - 10 - control.offsetHeight) + "px";
+      control.style.setProperty("--tip", Math.min(190, Math.max(8, x - left)) + "px");
+    };
+    follow();
+    const key = ID + ".coverGuide." + game.user.id;
+    const explain = () => {
+      if (!control.isConnected || localStorage.getItem(key)) return;
+      const guide = tutorialDialog("cover");
+      this.root.append(guide);
+      guide.showModal();
+      localStorage.setItem(key, "1");
+      guide.addEventListener("close", () => guide.remove(), { once: true });
+    };
+    const intro = this.root.querySelector("dialog[open]");
+    if (intro) intro.addEventListener("close", explain, { once: true });
+    else explain();
+  }
+
+  renderGuide(stage) {
+    const run = stage === "preview" ? this.test : this.screen === "play" ? this.run : null;
+    if (!run && !this.careTrial) return;
+    const phase = this.careTrial ? "care" : run.phase;
+    const target = ["novel","dispatch"].includes(phase) ? this.guideTarget : this.contract;
+    const key = [stage,phase,target?.id,run?.operation].join("/");
+    const first = key !== this.guideKey;
+    const inArmory = phase === "dispatch" && this.shop && stage !== "preview";
+    if (!inArmory) this.guideKey = key;
+    const open = () => {
+      const dialog = tutorialDialog(inArmory ? "armory" : phase);
+      this.root.append(dialog);
+      dialog.showModal();
+      const flight = phase === "flight" && !this.flightPanel ? this.flightGame : null;
+      const pulse = this.carePulse;
+      flight?.pause(true);
+      if (pulse) pulse.pausedAt = performance.now();
+      dialog.addEventListener("close", () => {
+        dialog.remove();
+        if (flight && flight === this.flightGame && !this.flightPanel) flight.pause(false);
+        if (pulse && pulse === this.carePulse) {
+          pulse.started += performance.now() - pulse.pausedAt;
+          delete pulse.pausedAt;
+          this.root.focus({preventScroll:true});
+        }
+      }, {once:true});
+    };
+    this.root.querySelector(".lr-top .lr-row").prepend(button("Didacticiel", open));
+    if (first && !this.careTrial && !this.shop && !this.error && target?.tutorials?.[phase] === true) open();
+  }
+
   async goMenu() {
+    this.guideKey = null;
     this.shop = null;
     if (this.busy) return;
     if (["editor", "preview", "missions", "levels"].includes(this.screen) &&
@@ -345,17 +463,22 @@ export class SoloGame {
               this.screen = "play";
             });
           }, { kind: this.run ? "" : primary }),
-          button("Éditeur narratif", () => this.openEditor()),
-          button("Créateur de missions", () => this.openOperations("missions")),
-          button("Éditeur de niveaux", () => this.openOperations("levels")),
-          button("Paramètres des soins", () => this.openCareOptions()),
-          button("Tester les soins", () => { this.openCareOptions(); this.testCare(); }),
-          button("Musique et pointeur", () => { this.screen = "media"; this.render(); })
+          ...(developer ? [
+            button("Éditeur narratif", () => this.openEditor()),
+            button("Créateur de missions", () => this.openOperations("missions")),
+            button("Éditeur de niveaux", () => this.openOperations("levels")),
+            button("Paramètres des soins", () => this.openCareOptions()),
+            button("Tester les soins", () => { this.openCareOptions(); this.testCare(); }),
+            button("Musique et pointeur", () => { this.screen = "media"; this.render(); }),
+          ] : []),
+          togglePlayerPreview ? button(developer ? "Aperçu joueur" : "Retour au mode DEV",
+            togglePlayerPreview, { disabled: this.busy }) : null
         )
       ));
   }
 
   openEditor() {
+    if (!developer) return;
     this.editor = new CampaignEditor(this.campaign, {
       contracts: contractsFor(this.library),
       save: async campaign => {
@@ -375,6 +498,7 @@ export class SoloGame {
   }
 
   openOperations(stage) {
+    if (!developer) return;
     this.operationEditor = new OperationEditor(this.library, this.campaign, async library => {
       await game.settings.set(ID,"operations",library);
       this.library = library;
@@ -435,6 +559,27 @@ export class SoloGame {
 
   story(run, preview) {
     const scene = run.campaign.nodes.find(item => item.id === run.node);
+    if (preview) discoverTerms(run);
+    const entries = [...(run.lexicon ?? [])].sort((a, b) => a.term.localeCompare(b.term, "fr"));
+    const glossary = el("dialog", { className: "lr-guide lr-lexicon", "aria-label": "Lexique" });
+    const results = el("div", {});
+    const filter = () => {
+      const query = search.value.trim().toLowerCase();
+      const matches = entries.filter(entry => entry.term.toLowerCase().includes(query));
+      results.replaceChildren(...matches.map(entry => el("section", {},
+        el("h2", {}, entry.term), el("p", {}, entry.definition))));
+      if (!matches.length) results.textContent = entries.length ? "Aucun résultat." : "Aucun terme découvert pour le moment.";
+    };
+    const search = el("input", { type: "search", placeholder: "Rechercher un terme", "aria-label": "Rechercher un terme", oninput: filter });
+    glossary.append(row(el("strong", {}, "LEXIQUE"), button("Fermer", () => glossary.close())), search, results);
+    const open = term => {
+      search.value = term;
+      filter();
+      glossary.showModal();
+      search.select();
+      glossary.scrollTop = 0;
+    };
+    this.guideTarget = scene;
     const choices = available(scene, run.flags);
     const actions = choices.map(choice => button(choice.label, () => {
       if (!preview) return this.transaction(() => pickChoice(this.run, choice, this.library));
@@ -452,8 +597,11 @@ export class SoloGame {
           el("img", { src: foundry.utils.getRoute(dialoguePortrait(scene.portrait)), alt: "" })) : null
       ),
       el("article", {},
-        heading(scene.speaker || run.campaign.title, scene.title || "Dialogue"),
-        el("p", { className: "lr-dialogue" }, scene.text),
+        row(heading(scene.speaker || run.campaign.title, scene.title || "Dialogue"),
+          button("Lexique · " + entries.length, () => open(""))),
+        glossary,
+        el("p", { className: "lr-dialogue" }, dialogueParts(scene).map(part => typeof part === "string" ? part :
+          button(part.text, () => open(part.entry.term), { kind: "lr-term", title: "Consulter le lexique" }))),
         el("div", { className: "lr-menu" }, actions,
           !choices.length ? el("p", { className: muted }, "Fin de la scène.") : null,
           !choices.length && !preview ? button("Menu principal", () => this.goMenu()) : null,
@@ -473,6 +621,7 @@ export class SoloGame {
 
   async acceptMission(run, selected) {
     const preview = run !== this.run;
+    if (new Set(this.crew).size !== 3 || !this.crew.every(id=>canDeploy(run,id))) return;
     if (preview && !await confirm("Lancer une nouvelle partie",
       "Le brouillon non enregistré sera perdu. La mission remplacera la sauvegarde solo éventuelle.")) return;
     return this.transaction(() => {
@@ -495,6 +644,8 @@ export class SoloGame {
 
   dispatch(run = this.run) {
     const preview = run !== this.run;
+    this.crew = this.crew.filter(id=>canDeploy(run,id));
+    const armorer = this.crew[0] ?? CREW.find(u=>humanityOf(run,u.id)>0)?.id;
     if (!preview && this.shop) return armoryView(this);
     const simulate = preview && this.previewOrigin === "editor";
     const contracts = run.randomMission ? [run.randomMission] : dispatchContracts(this.library, run.missionId);
@@ -504,6 +655,7 @@ export class SoloGame {
       groups.get(contract.area).push(contract);
     }
     const selected = contracts.find(contract => contract.id === this.dispatchSelection) ?? contracts[0];
+    this.guideTarget = selected;
     const selectContract = id => { this.dispatchSelection = id; this.render(); };
     const missionSelect = el("select",{ "aria-label":"Contrat actif",onchange:event=>selectContract(event.target.value) },
       contracts.map(item=>el("option",{value:item.id},item.client + " · " + item.area)));
@@ -511,7 +663,7 @@ export class SoloGame {
     return el("div", { className: "lr-wrap lr-dispatch" },
       el("div", { className: "lr-dispatch-head" },
         heading("POSTE DE VEILLE", "Night City"),
-        !preview ? button("Armurerie · Dotations", () => { this.shop = {agent:this.crew[0]??"rook"}; this.render(); }, {kind:primary}) : null,
+        !preview && armorer ? button("Armurerie · Dotations", () => { this.shop = {agent:armorer}; this.render(); }, {kind:primary}) : null,
         preview ? button("Retour au brouillon", () => { this.screen = this.previewOrigin; this.render(); }) : this.run.history.length ? el("details", {}, el("summary", {}, "Journal des sorties (" + this.run.sorties + ")"),
           el("ul", {}, this.run.history.map(item => el("li", {}, item.client + " — " + item.reason + "  +" + item.reward + " €$")))) : null
       ),
@@ -538,7 +690,7 @@ export class SoloGame {
           run.missionId && contracts.length > 1
             ? el("p", { role: "alert" }, "Mission introuvable. Choisis un autre contrat.") : null,
           el("div", { className: "lr-dispatch-client" },
-            el("img", { src: foundry.utils.getRoute(clientPortrait(selected)), alt: "" }),
+            run.randomMission ? null : el("img", { src: foundry.utils.getRoute(clientPortrait(selected)), alt: "" }),
             el("h2", {}, selected.client)),
           el("p", {}, selected.details),
           run.randomMission ? el("p", { className: muted }, "Mission aléatoire · Plan · " + selected.planName) : null,
@@ -555,7 +707,9 @@ export class SoloGame {
   dispatchRoster(run) {
     return el("div", { className: "lr-roster" }, CREW.map(unit => {
       const kit=crewEquipment(unit.id), gear=loadout(run,unit.id), chosen=this.crew.includes(unit.id);
-      return button(el("span", {className:"lr-crew-option"},
+      const {hp,maxHp} = healthOf(run,unit.id);
+      const humanity = humanityOf(run,unit.id);
+      const select = button(el("span", {className:"lr-crew-option"},
         el("img", { src: foundry.utils.getRoute(crewPortrait(unit.id)), alt: "" }),
         el("span",{},el("strong",{},unit.name+" · "+unit.role),
           el("span",{},(gear.gun?.name??kit.weapon)+" · PA "+(gear.body?.body??kit.sp)+(gear.head?" / "+gear.head.head:"")),
@@ -565,8 +719,16 @@ export class SoloGame {
         this.crew=chosen?this.crew.filter(id=>id!==unit.id):[...this.crew,unit.id];
         this.render();
         this.root.querySelector('[data-crew="'+unit.id+'"]')?.focus({preventScroll:true});
-      },{kind:chosen?"lr-selected":"",disabled:!chosen && this.crew.length>=3,
+      },{kind:chosen?"lr-selected":"",disabled:!canDeploy(run,unit.id) || (!chosen && this.crew.length>=3),
         "aria-pressed":String(chosen),"data-crew":unit.id});
+      return el("div",{className:"lr-agent"},select,
+        el("div",{},hp+"/"+maxHp+" PV · Humanité "+humanity+"/"+maxHumanity),
+        el("small",{},humanityStatus(humanity)),
+        run===this.run && humanity>0 && hp<maxHp
+          ? button("Soins complets · "+healingCost+" €$",()=>this.transaction(()=>heal(this.run,unit.id)),
+              {disabled:run.credits<healingCost, title:"Soigner "+unit.name})
+          : null);
+
     }));
   }
 
@@ -593,7 +755,7 @@ export class SoloGame {
           }});
         return el("label",{className:"lr-flight-control"},label,input,output);
       }),
-      [["debug","Afficher les zones de collision et la vitesse"],["collisions","Activer les dégâts de collision"]].map(([key,label])=>
+      [["debug","Afficher les zones de collision et la vitesse"],["collisions","Activer les dégâts de collision"]].filter(([key]) => developer || key !== "debug").map(([key,label])=>
         el("label",{className:"lr-row"},el("input",{type:"checkbox",checked:settings[key],
           onchange:event=>{settings[key]=event.target.checked;this.saveFlight(settings);}}),label)),
       el("p",{className:muted},"Réglages conservés sur cet appareil entre les missions. Une inertie élevée allonge le freinage."),
@@ -626,7 +788,7 @@ export class SoloGame {
       el("div",{className:"lr-row lr-flight-title"},title,toggle),
       board ? el("div",{className:"lr-flight-frame"},board,status) :
         el("article",{className:"lr-card"},
-          el("p",{},"Évite les drones, les cargos et les patrouilles NCPD cerclés d’orange. Chaque impact endommage la coque et dégrade l’état du patient."),
+          el("p",{},"Évite les cargos lourds et lents, les Navis civiles et les petits drones très rapides. Chaque impact endommage la coque et dégrade l’état du client."),
           button("Prendre les commandes",()=>{
             this.flightGame=new FlightGame(this.contract,this.run.seed,asset("navi-secours.png"),result=>this.finishFlight(result),settings);
             this.render();
@@ -699,6 +861,21 @@ export class SoloGame {
     return { party, visible, movement, targets };
   }
 
+  victimActions(member) {
+    return nearbyVictims(this.encounter, member).map(v => {
+      const label = "Victime " + v.number;
+      if (!v.identified) return button("Identifier · " + label, () =>
+        this.transaction(() => identifyVictim(this.encounter, this.member, v.id)), { kind: primary });
+      if (v.id === "client") return el("p", {}, "Client assuré · Un médecin peut tenter la stabilisation avant le transport.");
+      const decide = stabilize => this.transaction(() => resolveVictim(this.run, this.member, v.id, stabilize));
+      const disabled = !this.canAct(member);
+      return el("div", { className: "lr-actions" },
+        el("strong", {}, label + (v.insured ? " · Assurance Trauma Team" : " · Sans assurance")),
+        button("Stabiliser" + (v.insured ? " · Aucun frais" : " · −" + victimFee + " €$ · +1d6 humanité par agent"), () => decide(true), { disabled }),
+        button("Ne pas stabiliser · " + (v.insured ? "−" + victimFee + " €$ · " : "") + "−1d6 humanité par agent", () => decide(false), { disabled }));
+    });
+  }
+
   tactical() {
     if (!this.nativeView) return el("div", { className: "lr-wrap" },
       heading(this.contract.area, "Scène de mission"),
@@ -706,25 +883,30 @@ export class SoloGame {
     const t = this.encounter;
     const member = this.member;
     const remaining = roundsRemaining(t);
+    const protectedAgainst = member && t.order ? t.enemies.filter(enemy =>
+      coverBonus(t, enemy, member) && canShoot(t, enemy, member) && visibleCells(t).has(enemy.pos)
+      && this.native.clearShot(enemy, member)) : [];
     const carrier = t.team.find(unit => unit.id === t.carrier);
-    const canLift = !carrier && t.found && member && this.canAct(member) && distance(member.pos,t.patient,t) <= 1;
+    const canLift = !carrier && t.found && member && this.canAct(member) && distance(member.pos,t.client,t) <= 1;
     const extractionReady = canExtract(t);
     const immediate = canExtractHere(t);
     const party = this.party;
-    const canCare = (member?.medic || member?.id === "suture") && t.found && this.canAct(member) && !t.medicineUsed
-      && distance(member.pos,carrier?.pos??t.patient,t) <= 1;
+    const client = t.victims?.find(v => v.id === "client");
+    const canCare = client?.stabilized !== false && (member?.medic || member?.id === "suture") && t.found && this.canAct(member) && !t.medicineUsed
+      && distance(member.pos,carrier?.pos??t.client,t) <= 1;
     return el("div", { className: "lr-tactical" },
       el("aside", { className: "lr-ops" },
+        t.order ? el("strong", { className: "lr-contact" }, "Contact !") : null,
         heading(this.contract.area + (t.order ? "  /  ROUND " + t.round : "  /  EXPLORATION"), this.contract.client),
-        el("h2", {}, !t.found ? "Localiser le client" : !carrier ? "Rejoindre le client" : extractionReady ? "Embarquement disponible" : "Revenir à l’extraction"),
+        el("h2", {}, !t.found ? (t.victims ? "Approchez et identifiez les victimes" : "Localiser le client") : !carrier ? "Rejoindre le client" : extractionReady ? "Embarquement disponible" : "Revenir près de la Navi"),
         el("p", { className: muted }, "Intégrité " + t.integrity + " %"),
-        bar(t.integrity, "Intégrité du patient"),
+        bar(t.integrity, "Intégrité du client"),
         remaining === null ? null : el("div", { className: "lr-round-limit", "data-critical": String(remaining <= 3) },
-          el("strong", {}, remaining === 1 ? "Dernier tour avant la mort du patient" : remaining + " tours avant la mort du patient"),
-          el("progress", { max: t.roundLimit, value: remaining, "aria-label": "Tours avant la mort du patient" })),
+          el("strong", {}, remaining === 1 ? "Dernier tour avant la mort du client" : remaining + " tours avant la mort du client"),
+          el("progress", { max: t.roundLimit, value: remaining, "aria-label": "Tours avant la mort du client" })),
         el("div", { className: "lr-unit-list" }, t.team.map((unit, index) =>
           button((index + 1) + "  " + unit.name + " · " + unit.hp + "/" + unit.maxHp + " PS" +
-            (t.carrier === unit.id ? "  + patient" : ""),
+            (t.carrier === unit.id ? "  + client" : ""),
             () => this.selectUnit(unit), { disabled: unit.hp <= 0 || (t.order && unit.id !== member?.id),
               kind: party.includes(unit) ? "lr-selected" : "", "data-unit": unit.id })
         )),
@@ -736,45 +918,82 @@ export class SoloGame {
             { kind: this.mode === "shot" ? "lr-selected" : "", disabled: !this.canFire(member, false), "data-mode": "shot" }) : null,
           t.order ? button("Tir à la tête", () => this.selectMode("aim"),
             { kind: this.mode === "aim" ? "lr-selected" : "", disabled: !this.canFire(member, true), "data-mode": "aim" }) : null,
-          button("Recharger [R]", () => this.reload(), { disabled: !this.canAct(member) || member.ammo >= member.maxAmmo || !member.reserve }),
-          member.ref >= 8 ? button(member.evade ? "Défense : esquive" : "Défense : portée", () => this.transaction(() => {
-            this.member.evade = !this.member.evade;
-          })) : null,
-          canLift ? button("Prendre le patient", () => this.lift(), { kind: primary }) : null,
+          button("Recharger [R]", () => this.reload(), { title: "Recharger consomme toute l’action de cet agent.", disabled: !this.canAct(member) || member.ammo >= member.maxAmmo || !member.reserve }),
+          member.ref >= 8 ? el("span", {
+            className: "lr-badge",
+            title: "À chaque tir reçu, le jeu compare le SD de portée au jet d’esquive et garde le score le plus élevé."
+          }, "Défense automatique") : null,
+          member.inCover ? el("span", { className: "lr-badge" }, "À couvert · précision −" + COVER_PENALTY) : null,
+          protectedAgainst.length ? el("span", { className: "lr-badge",
+            title: "Obstacle adjacent entre vous et le tireur. Un tir de flanc peut contourner le couvert."
+          }, "Couvert +" + COVER + " face à " + protectedAgainst.map(enemy => enemy.name).join(", ")) : null,
+          this.victimActions(member),
+          canLift ? button(client?.stabilized === null ? "Porter sans stabiliser · −" + victimFee + " €$ · −1d6 humanité par agent" : "Prendre le client", () => this.lift(), { kind: primary }) : null,
           canCare ? button("Stabiliser avec " + member.name, () => this.stabilize()) : null
         ) : null,
-        extractionReady ? button(immediate ? "Extraction" : "Embarquer le patient", () => this.beginCare(), { kind: primary }) : null,
+        extractionReady ? button(immediate ? "Extraction" : "Embarquer le client", () => this.beginCare(), { kind: primary }) : null,
+        t.grenade ? badge("Grenade · quittez la zone rouge avant le prochain tour de " +
+          t.enemies.find(enemy => enemy.id === t.grenade.source)?.name) : null,
         button(t.order ? "Fin du tour" : "Fin du tour d’équipe", () => this.endMissionTurn(), { kind: primary }),
-        row(badge("Bleu · mouvement"), badge("Vert · extraction"), badge("Rose · cible")),
+        row(badge("Bleu · mouvement"), badge("Rose · cible"), badge("Orange · cible à couvert +" + COVER)),
         el("p", { className: muted }, "Molette pour zoomer · Bords pour défiler · Début pour recentrer"),
         el("ol", { className: "lr-log", "aria-label": "Journal tactique", role: "log" }, t.log.map(entry => el("li", {}, entry)))
-      ));
+      ),
+      member ? el("div", { className: "lr-active-member" },
+        el("img", { src: foundry.utils.getRoute("systems/trauma-team/solo/assets/portraits/" + member.id + "-sans-casque.png"), alt: "" }),
+        el("div", { className: "lr-member-details" },
+          el("div", { className: "lr-member-identity" },
+            el("strong", {}, member.name), el("span", {}, member.role)),
+          el("div", {}, member.hp + "/" + member.maxHp + " PS · Humanité " + humanityOf(this.run,member.id) + " · " + this.moveAllowance(member) + " cases" +
+            (carrier === member ? " · Porte le client" : "")),
+          el("progress", { value: member.hp, max: member.maxHp, "aria-label": "Santé de " + member.name }),
+          el("div", {}, member.weapon),
+          member.maxAmmo ? el("div", {}, "Chargeur " + member.ammo + "/" + member.maxAmmo + " · Réserve " + member.reserve) : null,
+          el("div", { className: "lr-member-status" },
+            this.canAct(member) ? "Action disponible" : t.order && shotsAvailable(member) ? "Second tir disponible" : "Action utilisée")
+        )
+      ) : null);
   }
 
   canvasInput() {
     let start, box;
+    const tip = this.native.positionTip = el("div", { className: "lr-position-tip" },
+      el("strong", {}, "Position de tir conseillée"),
+      "Cette case offre le meilleur compromis entre la facilité de toucher une cible et le risque de riposte des ennemis visibles.");
+    const leave = () => {
+      tip.remove();
+      this.native.stopScroll();
+    };
     const layer = el("div", { className: "lr-canvas-click", "aria-hidden": "true",
       oncontextmenu: event => event.preventDefault(),
       ondblclick: event => event.preventDefault(),
       onwheel: event => {
+        tip.remove();
         event.preventDefault();
         event.stopPropagation();
         if (this.busy || start || !event.deltaY) return;
         const delta = event.deltaMode ? Math.sign(event.deltaY) * 100 : event.deltaY;
         this.native.browse(0, 0, Math.exp(-Math.max(-200, Math.min(200, delta)) / 500));
       },
-      onpointerleave: () => this.native.stopScroll(),
-      onpointercancel: () => this.native.stopScroll(),
+      onpointerleave: leave,
+      onpointercancel: leave,
       onclick: event => { if (!box) this.handleCanvasClick(event); },
       onpointerdown: event => {
-        this.native.stopScroll();
+        leave();
         if (this.busy || this.encounter.order || event.button !== 0 || !event.isPrimary) return;
         layer.setPointerCapture(event.pointerId);
         start = { x: event.clientX, y: event.clientY };
       },
       onpointermove: event => {
         if (!this.busy && !start && !event.buttons && event.pointerType === "mouse") {
-          this.native.scrollAt(event.clientX, event.clientY);
+          const pos = this.native.recommendedCell;
+          if (pos !== undefined && this.native.cellAt(event.clientX, event.clientY) === pos) {
+            if (!tip.isConnected) layer.append(tip);
+            const rect = layer.getBoundingClientRect();
+            const x = event.clientX - rect.left, y = event.clientY - rect.top;
+            tip.style.left = Math.max(0, Math.min(x + 16, rect.width - tip.offsetWidth)) + "px";
+            tip.style.top = (y + 22 + tip.offsetHeight > rect.height ? y - tip.offsetHeight - 12 : y + 22) + "px";
+          } else tip.remove();
         }
         if (!start || !event.isPrimary) return;
         const dx = event.clientX - start.x, dy = event.clientY - start.y;
@@ -833,6 +1052,7 @@ export class SoloGame {
     await Promise.all(routes.map(async (route, i) => {
       if (!route.length) return;
       const unit = party[i];
+      unit.inCover = false;
       await this.native.move(t, unit, route);
       unit.pos = route.at(-1);
       if (!unit.enemy) unit.movement -= route.length * (t.carrier === unit.id ? 2 : 1);
@@ -863,10 +1083,11 @@ export class SoloGame {
   lift() {
     return this.transaction(() => {
       const t = this.encounter, member = this.member;
-      if (!member || !this.canAct(member) || t.carrier || !t.found || distance(member.pos,t.patient,t) > 1) return;
+      if (!member || !this.canAct(member) || t.carrier || !t.found || distance(member.pos,t.client,t) > 1) return;
+      resolveVictim(this.run, member, "client", false);
       member.action = false;
       t.carrier = member.id;
-      log(t, member.name + " porte le patient. Rejoignez le point d’extraction.");
+      log(t, member.name + " porte le client. Rejoignez le point d’extraction.");
     });
   }
 
@@ -875,12 +1096,14 @@ export class SoloGame {
       const t = this.encounter, medic = this.member;
       const carrier = t.team.find(unit => unit.id === t.carrier);
       if ((!medic?.medic && medic?.id !== "suture") || !t.found || !this.canAct(medic) || t.medicineUsed ||
-          distance(medic.pos,carrier?.pos??t.patient,t) > 1) return;
+          distance(medic.pos,carrier?.pos??t.client,t) > 1) return;
+      if (t.victims?.some(v => v.id === "client" && v.stabilized === false)) return;
       const result = await this.native.stabilize(medic);
-      medic.action = false;
       t.medicineUsed = result.success;
+      if (result.success) resolveVictim(this.run, medic, "client", true);
+      medic.action = false;
       if (result.success) t.integrity = Math.min(100, t.integrity + 10 + (medic.kit?.bonus.recovery??0));
-      log(t, medic.name + " · " + (result.total ?? "—") + " / SD " + result.defense + (result.success ? " · patient stabilisé." : " · échec."));
+      log(t, medic.name + " · " + (result.total ?? "—") + " / SD " + result.defense + (result.success ? " · client stabilisé." : " · échec."));
     });
   }
 
@@ -900,20 +1123,37 @@ export class SoloGame {
   }
 
   async resolveShot(t, attacker, target, aimed) {
-    const result = await this.native.strike(t, attacker, target, aimed, target.evade);
+    const result = await this.native.strike(t, attacker, target, aimed);
     if (!result) return null;
     const outcome = result.damage ? result.hpLoss + " dégâts." : "tir manqué.";
-    log(t, attacker.name + " → " + target.name + (attacker.enemy ? " · " : " (" + result.attack + " / SD " + result.defense + ") · ") + outcome);
-    if (result.hpLoss > 0) {
+    log(t, attacker.name + " → " + target.name + (result.penalty ? " · précision −" + result.penalty : "") + (result.cover ? " · couvert +" + result.cover : "") + (attacker.enemy ? " · " : " (" + result.attack + " / SD " + result.defense + ") · ") + outcome);
+    this.recordDamage(t, target, result.hpLoss);
+    return result;
+  }
+
+  recordDamage(t, target, hpLoss) {
+    if (hpLoss > 0) {
       this.audio.pain(target);
       t.stains = [...new Set([...(t.stains ?? []), target.pos])];
     }
     if (target.hp <= 0 && t.carrier === target.id) {
       t.carrier = null;
-      t.patient = target.pos;
-      log(t, "Le patient est au sol.");
+      t.client = target.pos;
+      log(t, "Le client est au sol.");
     }
-    return result;
+  }
+
+  async explodeGrenade(t, source) {
+    const { pos } = t.grenade;
+    delete t.grenade;
+    const roll = await new foundry.dice.Roll("6d6").evaluate();
+    log(t, "Explosion de la grenade · " + roll.total + " avant armure.");
+    for (const target of units(t)) {
+      if (target.hp <= 0 || !inBlast(t, pos, target.pos)) continue;
+      const loss = await this.native.blastDamage(source, target, roll.total);
+      this.recordDamage(t, target, loss);
+      log(t, "Grenade → " + target.name + " · " + loss + " dégâts.");
+    }
   }
 
   async fireTurret(t) {
@@ -932,7 +1172,7 @@ export class SoloGame {
   async syncCombat() {
     const t = this.encounter;
     await this.fireTurret(t);
-    if (!hasContact(t)) {
+    if (!t.grenade && !hasContact(t)) {
       if (t.order || t.turn != null) {
         this.selected = this.member?.id ?? this.selected;
         this.mode = "move";
@@ -984,6 +1224,12 @@ export class SoloGame {
       }
       next = true;
       const unit = participants.get(t.order[t.turn].id);
+      // Resolve before skipping a dead thrower's initiative slot.
+      if (t.grenade?.source === unit.id) {
+        await this.explodeGrenade(t, unit);
+        if (!t.team.some(member => member.hp > 0)) break;
+        if (!hasContact(t)) return;
+      }
       if (unit.hp <= 0) continue;
       if (!unit.enemy) {
         this.selected = unit.id;
@@ -1001,8 +1247,8 @@ export class SoloGame {
       await this.fireTurret(this.encounter);
       return true;
     }
-    await this.native.syncPatientHealth(0);
-    report(this.run, this.contract, false, "Le patient est mort avant l’embarquement.");
+    await this.native.syncClientHealth(0);
+    report(this.run, this.contract, false, "Le client est mort avant l’embarquement.");
     return false;
   }
 
@@ -1016,20 +1262,32 @@ export class SoloGame {
   async enemyAction(t, enemy) {
     const choose = () => t.team.filter(member => canShoot(t, enemy, member) && this.native.clearShot(enemy, member))
       .sort((a, b) => a.hp - b.hp)[0];
-    if (!choose()) {
-      const next = advanceEnemy(t, enemy, this.native.canStep);
-      if (next !== undefined) {
-        await this.travel([enemy], next);
-        await this.fireTurret(t);
-        if (enemy.hp <= 0) return;
-      }
+    enemy.action = true;
+    const clear = (from, to) => this.native.clearShot(from, to);
+    if (throwGrenade(t, enemy, clear)) return;
+    const initial = choose();
+    const flank = initial && flankTarget(t, enemy, initial, this.native.canStep, clear);
+    const next = flank ?? (initial ? seekCover(t, enemy, this.native.canStep, clear)
+      : advanceEnemy(t, enemy, this.native.canStep));
+    if (next !== undefined && next !== enemy.pos) {
+      await this.travel([enemy], next);
+      await this.fireTurret(t);
+      if (enemy.hp <= 0) return;
+    }
+    const canShelter = t.team.some(member => canShoot(t, enemy, member) && clear(enemy, member)
+      && coverBonus(t, member, { ...enemy, inCover: true }));
+    if (!canShelter) enemy.inCover = false;
+    else if (flank === undefined && takeCover(t, enemy)) {
+      if (visibleCells(t).has(enemy.pos)) log(t, enemy.name + " se met à couvert.");
+      return;
     }
     if (!enemy.ammo) {
       await this.native.reload(enemy);
       return;
     }
     for (let i = 0; i < enemy.rof && enemy.ammo; i++) {
-      const target = choose();
+      const target = flank !== undefined && canShoot(t, enemy, initial) && clear(enemy, initial)
+        ? initial : choose();
       if (!target) break;
       await this.resolveShot(t, enemy, target, false);
     }
@@ -1041,6 +1299,7 @@ export class SoloGame {
       if (!canExtract(t)) return;
       this.run.care = { step: 0, integrity: t.integrity, message: "" };
       this.run.phase = "care";
+      recordTeam(this.run);
       delete this.run.tactical;
     });
   }
@@ -1050,6 +1309,7 @@ export class SoloGame {
   }
 
   openCareOptions() {
+    if (!developer) return;
     this.careReturn = this.screen;
     this.careDraft = this.careSettings();
     this.screen = "careOptions";
@@ -1117,7 +1377,7 @@ export class SoloGame {
         el("h2", {}, "Impulsion"),
         slider("duration", "Durée du passage", 50, 500, 10, "%"),
         slider("width", "Largeur de la zone verte", 50, 250, 10, "%"),
-        toggle("bounce", "Faire rebondir la barre à chaque bord jusqu’au déclenchement"),
+        toggle("bounce", "Répéter le cycle jusqu’au déclenchement"),
         toggle("automatic", "Réussir automatiquement le timing après le choix du module"),
         el("h2", {}, "Intégrité vitale"),
         slider("gain", "Gain en cas de réussite", 0, 50, 1, "pts"),
@@ -1125,22 +1385,38 @@ export class SoloGame {
         slider("miss", "Perte · hors zone", 0, 50, 1, "pts"),
         slider("timeout", "Perte · délai dépassé", 0, 50, 1, "pts"),
         el("p", { className:muted }, "Réglages conservés sur cet appareil et appliqués dès la prochaine alerte."),
-        row(button("Tester ces réglages", () => this.testCare()), button("Enregistrer", save, { kind:primary }), button("Annuler", close))
+        ...(developer ? [
+          el("h2", {}, "Simuler une alerte"),
+          row(instruments.map(device => button(device.name, () => this.testCare(device.key))))
+        ] : []),
+        row(developer ? button("Tester ces réglages", () => this.testCare()) : null,
+          button("Enregistrer", save, { kind:primary }), button("Annuler", close))
       ));
     updateInputs();
     return panel;
   }
 
-  testCare() {
-    this.careTrial = { contract:this.contract ?? CONTRACTS[0], care:{step:this.run?.phase === "care" ? this.run.care.step : 0, integrity:50} };
+  testCare(key) {
+    if (!developer) return;
+    const base = this.contract ?? CONTRACTS[0];
+    const step = this.run?.phase === "care" ? this.run.care.step : 0;
+    const contract = structuredClone(base);
+    if (key) contract.triage[step] = key;
+    this.careTrial = { contract, care:{step, integrity:50} };
     this.beginCarePulse();
   }
 
   finishPulse(intervention, outcome) {
-    if (!this.careTrial) return this.transaction(()=>triageStep(this.run,this.contract,intervention,outcome));
+    if (!outcome.timedOut) this.audio?.medicalDevice?.(intervention, true);
+    const apply = (run, contract) => {
+      triageStep(run,contract,intervention,outcome);
+      const result = run.care.message.split(" · ")[0];
+      this.audio?.medicalCue(result === "Impulsion synchronisée");
+    };
+    if (!this.careTrial) return this.transaction(()=>apply(this.run,this.contract));
     const { care, contract } = this.careTrial;
     const trial = { ...newRun({}), care:{...care} };
-    triageStep(trial,contract,intervention,outcome);
+    apply(trial,contract);
     care.message = trial.care.message;
     care.integrity = trial.care.integrity;
     this.render();
@@ -1152,13 +1428,21 @@ export class SoloGame {
       ...careChallenge((this.careTrial ?? this.run).care.step,this.careTrial?.contract ?? this.contract,
         this.careTrial ? this.careDraft : this.careSettings())};
     this.carePulse=pulse;
+    pulse.nextBeat = 0;
     this.render();
     this.root.focus({preventScroll:true});
     const frame=now=>{
       if(this.carePulse!==pulse || !this.root.isConnected)return;
+      if (pulse.pausedAt != null) {
+        pulse.frame = requestAnimationFrame(frame);
+        return;
+      }
       const elapsed=now-pulse.started;
       if(pulse.mode==="waiting" && elapsed>=pulse.delay){
         pulse.mode="alert";
+        const client = this.careTrial ?? this.run;
+        this.audio?.medicalAlert((this.careTrial?.contract ?? this.contract).triage[client.care.step]);
+        pulse.nextBeat = now + 380;
         pulse.started=now;
         this.render();
       }else if(pulse.mode==="alert" && elapsed>=pulse.reaction){
@@ -1170,11 +1454,15 @@ export class SoloGame {
           this.deliverCarePulse(true);
           return;
         }
-        const cursor=this.root.querySelector(".lr-pulse-cursor");
-        if(cursor)cursor.style.left=impulse.position*100+"%";
+        updateStation(this.root, impulse.position);
+      } else if (pulse.mode === "alert" && !pulse.settings.unlimited) {
+        updateStation(this.root, null, pulse.reaction - elapsed);
       }
-      const meter=this.root.querySelector(".lr-reaction-meter");
-      if(meter && pulse.mode==="alert")meter.value=Math.max(0,pulse.reaction-(now-pulse.started));
+      if (now >= pulse.nextBeat) {
+        const remaining = pulse.mode === "alert" ? pulse.reaction - (now - pulse.started) : Infinity;
+        const interval = this.audio?.medicalBeat((this.careTrial ?? this.run).care.integrity, pulse.mode !== "waiting", remaining);
+        pulse.nextBeat = now + (interval ?? 800);
+      }
       pulse.frame=requestAnimationFrame(frame);
     };
     pulse.frame=requestAnimationFrame(frame);
@@ -1196,6 +1484,7 @@ export class SoloGame {
         position:(pulse.timing.left+pulse.timing.right)/2, settings:pulse.settings
       });
     }
+    this.audio?.medicalDevice?.(intervention);
     pulse.mode="timing";
     pulse.started=performance.now();
     this.render();
@@ -1212,35 +1501,21 @@ export class SoloGame {
   }
 
   care() {
-    const care=(this.careTrial ?? this.run).care, pulse=this.carePulse;
-    const contract=this.careTrial?.contract ?? this.contract;
-    const hint=pulse?.mode==="alert" ? operations[contract.triage[care.step]][0]
-      : pulse?.mode==="timing" ? "Synchronise l’impulsion" : pulse ? "En attente du signal…" : "Moniteur de soins";
-    const tools=pulse?.mode==="timing" ? el("div",{className:"lr-skill-panel"},
-      el("p",{className:muted},"Espace ou clic dans la zone verte. "+(pulse.settings.bounce ? "La barre rebondit à chaque bord." : "Un seul passage.")),
-      el("div",{className:"lr-pulse-track","aria-hidden":"true"},
-        el("div",{className:"lr-pulse-target",style:"left:"+pulse.timing.left*100+"%;width:"+
-          (pulse.timing.right-pulse.timing.left)*100+"%"}),
-        el("div",{className:"lr-pulse-cursor"})),
-      button("Déclencher [Espace]",()=>this.deliverCarePulse(),{kind:primary})
-    ) : pulse?.mode==="alert" ? el("div",{className:"lr-skill-panel"},
-      pulse.settings.unlimited ? el("p",{className:muted},"Choix sans limite de temps") :
-      el("progress",{className:"lr-reaction-meter",max:pulse.reaction,value:pulse.reaction,"aria-label":"Temps de réaction"}),
-      el("div",{className:"lr-row"},Object.entries(operations).map(([key,[,label]],i)=>
-        button((i+1)+" · "+label+(pulse.settings.assist && key===contract.triage[care.step]?" ✓":""),()=>this.pickCareModule(key),{kind:primary})))
-    ) : pulse ? null : this.careTrial ? button("Rejouer le test",()=>this.testCare(),{kind:primary}) : button(care.step ? "Attendre la prochaine alerte" : "Armer le moniteur",()=>this.beginCarePulse(),{kind:primary});
-    return el("div",{className:"lr-wrap lr-medicine"},
-      this.careTrial ? heading("SIMULATION / SANS SAUVEGARDE","Test des soins") : heading("RETOUR EN NAVI / "+(care.step+1)+" SUR "+contract.triage.length,contract.client),
-      el("article",{className:"lr-card"},
-        el("p",{className:muted},"Intégrité vitale · "+care.integrity+" %"),
-        bar(care.integrity,"Intégrité vitale"),el("h2",{role:"status"},hint),
-        el("p",{},pulse?.mode==="timing"?operations[pulse.intervention][1]:
-          pulse?.mode==="alert"?"Réagis avec 1, 2 ou 3.":care.message||
-            (this.careSettings().automatic?"Sélectionne le module à l’alerte. Impulsion automatique.":"Sélectionne le module à l’alerte, puis synchronise le geste.")),
-        tools,
-        this.careTrial ? button("Retour aux paramètres",()=>{ this.cancelCarePulse(); this.careTrial=null; this.render(); }) :
-        pulse ? null : button("⚙ Paramètres des soins",()=>this.openCareOptions())
-      ));
+    const trial = this.careTrial;
+    return medicalStation({
+      care: (trial ?? this.run).care, contract: trial?.contract ?? this.contract,
+      pulse: this.carePulse, simulation: Boolean(trial),
+      settings: trial ? this.careDraft : this.careSettings(),
+      arm: () => trial ? this.testCare(trial.contract.triage[trial.care.step]) : this.beginCarePulse(),
+      pick: key => this.pickCareModule(key),
+      trigger: () => this.deliverCarePulse(),
+      options: developer ? () => {
+        if (!trial) return this.openCareOptions();
+        this.cancelCarePulse();
+        this.careTrial = null;
+        this.render();
+      } : null
+    });
   }
 
   report() {
@@ -1249,6 +1524,7 @@ export class SoloGame {
       heading(last.client, last.success ? "Contrat rempli" : "Mission échouée"),
       el("article", { className: "lr-card" },
         el("p", {}, last.reason),
+        this.run.care?.message ? el("p", {}, this.run.care.message) : null,
         el("p", {}, "Versement · " + last.reward + " €$"),
         button("Reprendre le récit", () => this.transaction(() => { this.run.phase = "novel"; }), { kind: primary })
       ));

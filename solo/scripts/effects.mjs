@@ -34,11 +34,24 @@ function flash(update, withAudio = false) {
 export function tracer(from, target, hit, burst, playShot) {
   const count = burst ? 3 : 1;
   const pulses = [];
+  let resultShown = false;
   return flash((g, elapsed) => {
     // Keep pulses separate when a slow frame misses a scheduled interval.
     if (pulses.length < count && elapsed - (pulses.at(-1) ?? -66) >= 66) {
       pulses.push(elapsed);
       playShot();
+    }
+    // One result per attack, when the first projectile reaches the target.
+    if (g && !resultShown && elapsed - pulses[0] >= 265 * 0.36) {
+      resultShown = true;
+      const size = canvas.grid.size;
+      void canvas.interface.createScrollingText(
+        { x: target.x, y: target.y - size * 0.4 }, hit ? "HIT" : "MISS", {
+          duration: 850, distance: size * 0.45,
+          direction: CONST.TEXT_ANCHOR_POINTS.TOP,
+          fontSize: 18, fontWeight: "bold", fill: hit ? 0xff5969 : 0xe0e9f2,
+          stroke: 0x10121a, strokeThickness: 3
+        });
     }
     if (elapsed - pulses.at(-1) >= 265) return false;
     if (!g) return true;

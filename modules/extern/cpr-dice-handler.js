@@ -53,6 +53,7 @@ export default class DiceHandler {
       }
       default:
     }
+    // Damage rolls and shot effects must wait for actual playback, even on a slow frame.
     await game.dice3d.showForRoll(roll, game.user, true, whisper, blind);
   }
 }

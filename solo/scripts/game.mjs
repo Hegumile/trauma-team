@@ -2,7 +2,7 @@ export const CREW = [
   { id: "rook", mark: "R", name: "Rook", role: "Assaut", bio: "Protège son équipe quitte à contredire le dispatch." },
   { id: "suture", mark: "S", name: "Suture", role: "Médecin", medic: true, bio: "Juge ses contrats au nombre de personnes ramenées." },
   { id: "echo", mark: "E", name: "Echo", role: "Éclaireuse", vision: 9, bio: "Se fie aux murs et aux gens, dans cet ordre." },
-  { id: "patch", mark: "P", name: "Patch", role: "Secours mobile", medic: true, bio: "Privilégie la mobilité et l’accès au patient." },
+  { id: "patch", mark: "P", name: "Patch", role: "Secours mobile", medic: true, bio: "Privilégie la mobilité et l’accès au client." },
   { id: "fuse", mark: "F", name: "Fuse", role: "Appui lourd", bio: "Protège les couloirs et les portes." },
   { id: "kite", mark: "K", name: "Kite", role: "Infiltration", vision: 8, bio: "Repère les accès avant le reste de l’équipe." }
 ];
@@ -43,7 +43,7 @@ export function quarterFor(area) {
 export const CONTRACTS = [
   { id: "tanner", client: "Iris Tanner", portrait: "iris-tanner", ...quarterFor("Little China"), priority: "Argent", details: "Une technicienne est coincée dans un bloc résidentiel verrouillé.", threats: 2, reward: 650, triage: ["hémorragie", "respiration", "hémorragie"] },
   { id: "rao", client: "Niko Rao", portrait: "niko-rao", ...quarterFor("Charter Hill"), priority: "Or", details: "Un cadre blessé a disparu des caméras d’un étage privatisé.", threats: 3, reward: 1100, triage: ["respiration", "choc", "hémorragie"] },
-  { id: "sato", client: "Akari Sato", portrait: "akari-sato", ...quarterFor("Corpo Plaza"), priority: "Platine", details: "Le terminal annonce une extraction VIP. Deux groupes cherchent la même balise.", threats: 4, reward: 1800, triage: ["choc", "hémorragie", "respiration", "choc"] }
+  { id: "sato", client: "Akari Sato", portrait: "akari-sato", ...quarterFor("Corpo Plaza"), priority: "Platine", details: "Le terminal annonce une extraction VIP. Deux groupes cherchent la même balise.", threats: 4, reward: 1800, triage: ["choc", "hémorragie", "respiration", "fibrillation"] }
 ];
 
 export function clientPortrait(contract) {
@@ -182,8 +182,8 @@ export function generatePlan(tier, seed) {
   const maximumDistance = 2 * (defaultRoundLimits[tier - 1] - 7);
   const viableTargets = targets.filter(pos => distances.get(pos) <= maximumDistance);
   const candidates = viableTargets.length ? viableTargets : targets.slice(-1);
-  const patient = candidates[roll(Math.max(1, Math.floor(candidates.length / 5)))];
-  return {...t,exit,patient,spawns:[],rooms:leaves.length};
+  const client = candidates[roll(Math.max(1, Math.floor(candidates.length / 5)))];
+  return {...t,exit,client,spawns:[],rooms:leaves.length};
 }
 
 export function parsePlan(rows) {
@@ -191,13 +191,13 @@ export function parsePlan(rows) {
   if (width<7 || height<7 || width>39 || height>31 || rows.some(row=>row.length!==width || /[^#.cbeph]/.test(row))) {
     throw Error("Le plan doit être rectangulaire, de 7 × 7 à 39 × 31 cases.");
   }
-  const cells=[...rows.join("")],exit=cells.indexOf("e"),patient=cells.indexOf("p"),spawns=[];
-  if(exit<0 || patient<0 || exit!==cells.lastIndexOf("e") || patient!==cells.lastIndexOf("p")) throw Error("Place exactement une extraction et un patient.");
+  const cells=[...rows.join("")],exit=cells.indexOf("e"),client=cells.indexOf("p"),spawns=[];
+  if(exit<0 || client<0 || exit!==cells.lastIndexOf("e") || client!==cells.lastIndexOf("p")) throw Error("Place exactement une extraction et un client.");
   cells.forEach((value,i)=>{
     if(value==="h") spawns.push(i);
     if("eph".includes(value)) cells[i]=".";
   });
-  const plan={width,height,cells,exit,patient,spawns};
+  const plan={width,height,cells,exit,client,spawns};
   if(flood(plan,exit).size!==cells.filter(value=>value===".").length || flood(plan,exit).size<12) {
     throw Error("Toutes les cases de sol doivent communiquer et il faut au moins 12 cases libres.");
   }
@@ -209,7 +209,7 @@ export function parsePlan(rows) {
     if (x < 0 || x+2 > width) continue;
     const navi = makeNavi(plan, x, y);
     const remaining = free - navi.footprint.length;
-    if (remaining < 12 || navi.footprint.some(pos => cells[pos] !== "." || pos === patient || spawns.includes(pos))) continue;
+    if (remaining < 12 || navi.footprint.some(pos => cells[pos] !== "." || pos === client || spawns.includes(pos))) continue;
     if (flood({...plan,navi},exit).size === remaining) {
       plan.navi = navi;
       break;
@@ -221,10 +221,10 @@ export function parsePlan(rows) {
 export function buildMission(contract,seed,flightErrors,roster=CREW.slice(0,3)) {
   const roll=rng(seed^0x54f8932a);
   const plan=contract.plan?.length?parsePlan(contract.plan):generatePlan(difficulty(contract),seed);
-  const {exit,patient}=plan;
-  const near=[...flood(plan,exit)].filter(([pos])=>pos!==patient);
-  const team=roster.map((member,i)=>({...member,hp:1,maxHp:1,pos:near[i]?.[0]??exit}));
-  const reserved=new Set([...team.map(unit=>unit.pos),patient]);
+  const {exit,client:initialPosition}=plan;
+  const near=[...flood(plan,exit)].filter(([pos])=>pos!==initialPosition);
+  const team=roster.map((member,i)=>({...member,hp:member.hp??1,maxHp:member.maxHp??1,pos:near[i]?.[0]??exit}));
+  const reserved=new Set([...team.map(unit=>unit.pos),initialPosition]);
   const available=near.filter(([pos,steps])=>steps>=3 &&
     (!plan.navi || plan.navi.footprint.every(cell=>distance(cell,pos,plan)>1))).map(([pos])=>pos);
   const enemies=Array.from({length:contract.threats},(_,i)=>{
@@ -235,9 +235,26 @@ export function buildMission(contract,seed,flightErrors,roster=CREW.slice(0,3)) 
     reserved.add(pos);
     return {id:"hostile-"+i,name:"Hostile "+(i+1),mark:"!",pos,hp:1,maxHp:1,enemy:true};
   });
-  const tactical={...plan,carrier:null,found:false,enemies,team,round:1,roundLimit:missionRoundLimit(contract),terrainVersion:1,
+  // Keep the authored rescue point in the pool and spread the rest across distance bands.
+  const distances = new Map(near);
+  const maxSteps = 2 * (missionRoundLimit(contract) - 7);
+  const free = available.filter(pos => !reserved.has(pos));
+  const count = Math.min(free.length, 2 + roll(4));
+  const positions = [initialPosition];
+  for (let i = 0; i < count; i++) {
+    const start = Math.floor(i * free.length / count);
+    const end = Math.floor((i + 1) * free.length / count);
+    positions.push(free[start + roll(end - start)]);
+  }
+  const viable = positions.filter(pos => pos === initialPosition || distances.get(pos) <= maxSteps);
+  const client = viable[roll(viable.length)];
+  const victims = positions.map((pos, i) => ({
+    id: pos === client ? "client" : "victim-" + i, pos, number: i + 1,
+    insured: pos === client || roll(2) === 1, identified: false, stabilized: null
+  }));
+  const tactical={...plan,client,victims,carrier:null,found:false,enemies,team,round:1,roundLimit:missionRoundLimit(contract),terrainVersion:1,
     integrity:Math.max(34,86-flightErrors*8-(difficulty(contract)-1)*7),
-    seen:[],log:["Équipe au point d’entrée. Localisez la balise."]};
+    seen:[],log:["Équipe au point d’entrée. Approchez des victimes pour les identifier."]};
   scout(tactical);
   return tactical;
 }
@@ -296,7 +313,13 @@ export function canExtractHere(t) {
 export function canExtract(t) {
   if (canExtractHere(t)) return true;
   const carrier = t.team.find(member => member.id === t.carrier && member.hp > 0);
-  return Boolean(t.integrity > 0 && carrier && distance(carrier.pos, t.exit, t) <= 1);
+  if (!(t.integrity > 0) || !carrier) return false;
+  if (!t.navi) return distance(carrier.pos, t.exit, t) <= 1;
+  const {x, y} = point(carrier.pos, t);
+  return !occupiedByNavi(t, carrier.pos) && t.navi.footprint.some(pos => {
+    const cell = point(pos, t);
+    return Math.max(Math.abs(x - cell.x), Math.abs(y - cell.y)) === 1;
+  });
 }
 
 export function neighbors(pos,t) {
@@ -306,7 +329,47 @@ export function neighbors(pos,t) {
     .map(([nx, ny]) => indexOf(nx,ny,t));
 }
 
-export const blocks = tile => tile === undefined || tile === "#" || tile === "c" || tile === "b";
+export const isObstacle = tile => tile === "c" || tile === "b";
+export const blocks = tile => tile === undefined || tile === "#" || isObstacle(tile);
+
+export const COVER = 4;
+export const COVER_PENALTY = 2;
+
+export function adjacentCover(t, unit) {
+  const { x, y } = point(unit.pos, t);
+  for (const [dx, dy] of [...directions, [1,1], [1,-1], [-1,1], [-1,-1]]) {
+    const nx = x + dx, ny = y + dy;
+    if (nx < 0 || nx >= mapWidth(t) || ny < 0 || ny >= mapHeight(t)) continue;
+    const pos = indexOf(nx, ny, t);
+    if (isObstacle(t.cells[pos]) && lineOfSight(t, unit.pos, pos)) return pos;
+  }
+}
+
+export function takeCover(t, unit) {
+  if (!unit.action || unit.inCover || unit.hp <= 0 || adjacentCover(t, unit) == null) return false;
+  unit.inCover = true;
+  unit.action = false;
+  unit.shotsLeft = 0;
+  return true;
+}
+
+export function coverBonus(t, attacker, target) {
+  if (!target.inCover) return 0;
+  return protection(t, attacker, target);
+}
+
+function protection(t, attacker, target) {
+  const { x, y } = point(target.pos, t);
+  const from = point(attacker.pos, t);
+  const dx = from.x - x, dy = from.y - y;
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  const nx = x + Math.sign(dx), ny = y + Math.sign(dy);
+  const obstacle = (i, j) => isObstacle(t.cells[indexOf(i, j, t)]);
+  // Trace from the target centre through the adjacent squares, excluding corner touches.
+  if (ax > ay && obstacle(nx, y)) return COVER;
+  if (ay > ax && obstacle(x, ny)) return COVER;
+  return 3 * Math.min(ax, ay) > Math.max(ax, ay) && obstacle(nx, ny) ? COVER : 0;
+}
 
 export function hasContact(t) {
   const visible = visibleCells(t);
@@ -331,6 +394,10 @@ export function explorationRoutes(t, party, destination, allowance, canStep) {
 
 export function routeTo(t, unit, destination, steps, canStep = () => true) {
   const paths = reachable(t, unit, steps, canStep);
+  return traceRoute(t, unit, destination, paths, canStep);
+}
+
+function traceRoute(t, unit, destination, paths, canStep = () => true) {
   if (!paths.has(destination) || destination === unit.pos) return [];
   const route = [destination];
   while (paths.get(route[0]) > 1) {
@@ -343,7 +410,7 @@ export function routeTo(t, unit, destination, steps, canStep = () => true) {
 
 export function reachable(t, unit, steps, canStep = () => true) {
   const blocked = new Set(units(t).filter(other => other.hp > 0 && other.id !== unit.id && (unit.enemy || other.enemy)).map(other => other.pos));
-  if (!t.carrier) blocked.add(t.patient);
+  if (!t.carrier && (!t.victims || t.found)) blocked.add(t.client);
   const paths = new Map([[unit.pos, 0]]);
   const queue = [unit.pos];
   for (const pos of queue) {
@@ -359,6 +426,11 @@ export function reachable(t, unit, steps, canStep = () => true) {
 }
 
 export function lineOfSight(t, start, end) {
+  return clearLine(t, start, end, false);
+}
+
+function clearLine(t, start, end, checkNavi) {
+  const obstructed = pos => t.cells[pos] === undefined || t.cells[pos] === "#" || (checkNavi && occupiedByNavi(t, pos));
   let { x, y } = point(start,t);
   const to = point(end,t);
   const dx = Math.abs(to.x - x), dy = Math.abs(to.y - y);
@@ -369,8 +441,9 @@ export function lineOfSight(t, start, end) {
     const twice = 2 * error;
     if (twice > -dy) { error -= dy; x += sx; }
     if (twice < dx) { error += dx; y += sy; }
-    if (blocks(t.cells[indexOf(x,y,t)]) && (x !== to.x || y !== to.y || t.cells[indexOf(x,y,t)] === "#")) return false;
-    if (x !== lastX && y !== lastY && (blocks(t.cells[indexOf(x,lastY,t)]) || blocks(t.cells[indexOf(lastX,y,t)]))) return false;
+    const pos = indexOf(x,y,t);
+    if (obstructed(pos)) return false;
+    if (x !== lastX && y !== lastY && (obstructed(indexOf(x,lastY,t)) || obstructed(indexOf(lastX,y,t)))) return false;
   }
   return true;
 }
@@ -391,13 +464,79 @@ export function visibleCells(t, includeNavi = true) {
   ));
 }
 
+export const victimFee = 100;
+
+export function nearbyVictims(t, member) {
+  if (!member || member.hp <= 0) return [];
+  return (t.victims ?? []).filter(v => v.stabilized === null && distance(member.pos, v.pos, t) <= 1);
+}
+
+export function identifyVictim(t, member, id) {
+  const victim = nearbyVictims(t, member).find(v => v.id === id);
+  if (!victim || victim.identified) return;
+  victim.identified = true;
+  if (id === "client") t.found = true;
+  log(t, "Victime " + victim.number + " · " + (id === "client" ? "Client identifié" :
+    victim.insured ? "Assurance Trauma Team" : "Sans assurance"));
+}
+
+export const maxHumanity = 6 * 10;
+export const humanityOf = (run,id) => run.personnel?.[id]?.humanity ?? maxHumanity - 10;
+
+export function humanityStatus(value) {
+  if (!value) return "Démission";
+  if (value < 10) return "Instabilité critique";
+  if (value < 20) return "Pré-cyberpsychose";
+  if (value < 30) return "Troubles comportementaux";
+  if (value < 40) return "Désensibilisation";
+  return value < 60 ? "Détachement émotionnel" : "Équilibré";
+}
+
+export function recordTeam(run) {
+  if (!run.tactical?.team) return;
+  run.personnel ??= {};
+  for (const {id,hp,maxHp} of run.tactical.team) {
+    const agent = run.personnel[id] ??= {humanity: humanityOf(run,id)};
+    if (maxHp > 1) Object.assign(agent, {hp: Math.max(0,hp), maxHp});
+    // Stock includes assigned copies.
+    if (agent.humanity === 0 && run.armory) delete run.armory[id];
+  }
+}
+
+export function resolveVictim(run, member, id, stabilize, random = Math.random) {
+  const t = run.tactical;
+  const victim = nearbyVictims(t, member).find(v => v.id === id);
+  if (!victim?.identified || !member.action || typeof stabilize !== "boolean") return;
+  if (id === "client" && stabilize && !t.medicineUsed) return;
+  victim.stabilized = stabilize;
+  member.action = false;
+  const fee = victim.insured !== stabilize ? victimFee : 0;
+  const humanity = stabilize ? (victim.insured ? 0 : 1) : -1;
+  run.credits -= fee;
+  const changes = [];
+  if (humanity) {
+    run.personnel ??= {};
+    for (const {id,name} of t.team) {
+      const before = humanityOf(run,id);
+      if (!before) continue;
+      const delta = humanity * (1 + Math.floor(random() * 6));
+      const after = Math.max(0, Math.min(maxHumanity, before + delta));
+      (run.personnel[id] ??= {}).humanity = after;
+      changes.push(name + " " + (delta > 0 ? "+" : "") + delta + " → " + (after || "démission"));
+    }
+  }
+  log(t, "Victime " + victim.number + (stabilize ? " stabilisée" : " non stabilisée") +
+    (fee ? " · −" + fee + " €$" : "") + (changes.length ? " · Humanité · " + changes.join(", ") : ""));
+}
+
 export function scout(t) {
   const local = visibleCells(t);
   t.seen = [...new Set([...t.seen, ...local])];
-  if (!t.found && local.has(t.patient)) {
+  if (!t.victims && !t.found && local.has(t.client)) {
     t.found = true;
     log(t, "Balise localisée. Rejoignez le client.");
   }
+  return local;
 }
 
 export function log(t, message) {
@@ -405,7 +544,48 @@ export function log(t, message) {
 }
 
 export function canShoot(t, attacker, target) {
-  return attacker.hp > 0 && target.hp > 0 && lineOfSight(t, attacker.pos, target.pos);
+  return attacker.hp > 0 && target.hp > 0 && clearLine(t, attacker.pos, target.pos, attacker !== t.navi);
+}
+
+export function inBlast(t, origin, pos) {
+  return distance(origin, pos, t) <= 2 && lineOfSight(t, origin, pos);
+}
+
+export function throwGrenade(t, enemy, clear, random = Math.random) {
+  if (enemy.grenadeUsed || t.grenade || !t.round) return false;
+  const target = t.team.filter(member =>
+    distance(enemy.pos, member.pos, t) <= 8 && canShoot(t, enemy, member) && clear(enemy, member)
+    && !t.enemies.some(ally => ally.hp > 0 && inBlast(t, member.pos, ally.pos)))
+    .sort((a, b) => coverBonus(t, enemy, b) - coverBonus(t, enemy, a))[0];
+  if (!target || random() >= (coverBonus(t, enemy, target) ? 0.7 : 0.1)) return false;
+  t.grenade = { pos: target.pos, source: enemy.id };
+  enemy.grenadeUsed = true;
+  enemy.action = false;
+  log(t, enemy.name + " lance une grenade vers " + target.name + " ! Quittez la zone rouge.");
+  return true;
+}
+
+export function flankTarget(t, enemy, target, canStep, clearShot) {
+  if (!enemy.ammo || !enemy.move || !coverBonus(t, enemy, target)) return;
+  // reachable visits cells in increasing path length, including longer detours.
+  const paths = reachable(t, enemy, t.cells.length, canStep);
+  for (const [pos, steps] of paths) {
+    const from = { ...enemy, pos, inCover: false };
+    if (coverBonus(t, from, target) || !canShoot(t, from, target) || !clearShot(from, target)) continue;
+    if (steps <= enemy.move) return pos;
+    return traceRoute(t, enemy, pos, paths, canStep)[enemy.move - 1];
+  }
+}
+
+export function seekCover(t, enemy, canStep, clearShot) {
+  const protectedFrom = (unit, member) => protection(t, member, unit)
+    && canShoot(t, unit, member) && clearShot(unit, member);
+  const threats = t.team.filter(member => member.hp > 0);
+  if (threats.some(member => protectedFrom(enemy, member))) return enemy.inCover ? undefined : enemy.pos;
+  for (const pos of reachable(t, enemy, enemy.move, canStep).keys()) {
+    const unit = { ...enemy, pos };
+    if (threats.some(member => protectedFrom(unit, member)) && adjacentCover(t, unit) != null) return pos;
+  }
 }
 
 export function advanceEnemy(t, enemy, canStep) {
@@ -420,7 +600,16 @@ export function advanceEnemy(t, enemy, canStep) {
 }
 
 export function newRun(campaign) {
-  return { version: 1, phase: "novel", node: campaign.start, flags: {}, history: [], credits: 0, sorties: 0 };
+  return { version: 1, phase: "novel", node: campaign.start, flags: {}, history: [], credits: 0, personnel: {}, sorties: 0 };
+}
+
+export function tierSettings(library, level) {
+  const {priority, reward, triage} = CONTRACTS[level-1];
+  const legacy = library.missionDefaults;
+  const saved = library.defaultsByTier?.[priority] ??
+    (legacy?.priority === priority ? {...legacy, applyRandom:!!library.useDefaultsForRandom} : {});
+  return structuredClone({threats:[4,6,8][level-1], reward, triage, roundLimit:null, tutorials:{}, applyRandom:true,
+    ...saved, priority, difficulty:level});
 }
 
 export function contractsFor(library) {
@@ -429,19 +618,35 @@ export function contractsFor(library) {
   return [...list.values()];
 }
 
+const CLIENT_FIRST_NAMES = [
+  "Alex", "Maya", "Ren", "Jules", "Zara", "Diego", "Yuna", "Milo",
+  "Sasha", "Kira", "Eli", "Noor", "Luca", "Mei", "Rafa", "Sam",
+  "Dante", "Inès", "Kai", "Nadia", "Ari", "Tao", "Vera", "Malik"
+];
+const CLIENT_LAST_NAMES = [
+  "Vega", "Park", "Okafor", "Moreau", "Chen", "Reyes", "Novak", "Silva",
+  "Khan", "Morales", "Tanaka", "Diallo", "Quinn", "Kim", "Costa", "Patel",
+  "Torres", "Lin", "Brooks", "Nakamura", "Haddad", "Cruz", "Weber", "Tran"
+];
+
 export function randomMission(library = {}, random = Math.random) {
   const pick = items => items[Math.floor(random() * items.length)];
-  const tier = pick(CONTRACTS);
-  const { id, client, portrait, clientImage } = pick(contractsFor(library));
+  const base = pick(CONTRACTS);
+  const settings = tierSettings(library,difficulty(base));
+  const defaults = settings.applyRandom;
+  const tier = defaults ? settings : base;
+  const client = pick(CLIENT_FIRST_NAMES) + " " + pick(CLIENT_LAST_NAMES);
   const quarter = pick(QUARTERS);
   const plan = pick([null, ...(library.plans ?? [])]);
   return structuredClone({
-    id, client, portrait, clientImage, ...quarter,
+    id: "random", client, ...quarter,
     priority: tier.priority, difficulty: difficulty(tier), reward: tier.reward,
-    threats: tier.threats, triage: tier.triage.map(() => pick(["hémorragie", "respiration", "choc"])),
+    threats: tier.threats, triage: defaults ? tier.triage : tier.triage.map(() => pick(["hémorragie", "respiration", "choc", "fibrillation"])),
+    ...(defaults ? {roundLimit:tier.roundLimit, tutorials:tier.tutorials} : {}),
     details: "Balise de détresse localisée à " + quarter.area + ". Stabilisez le client et évacuez-le.",
     planName: plan?.name ?? "Génération procédurale",
     ...(plan ? { plan: plan.rows } : {}),
+    ...(plan?.tutorials?.tactical ? {tutorials:{...tier.tutorials,tactical:true}} : {}),
     seed: Math.floor(random() * 4294967296)
   });
 }
@@ -469,11 +674,12 @@ export function report(run, contract, success, reason) {
   const next = success ? contract.successNode : contract.failureNode;
   if (run.campaign?.nodes.some(node => node.id === next)) run.node = next;
   run.phase = "report";
+  recordTeam(run);
   delete run.tactical;
 }
 
 export const careDefaults = {
-  reaction: 200, duration: 200, width: 100, delay: 600, jitter: 900,
+  reaction: 500, duration: 90, width: 60, delay: 3000, jitter: 900,
   gain: 9, wrong: 23, miss: 17, timeout: 17,
   unlimited: false, assist: false, bounce: true, automatic: false
 };
@@ -524,7 +730,7 @@ export function triageStep(run, contract, intervention, { position, timedOut = f
   care.message = result + " · " + (applied > 0 ? "+" : "") + applied + " pts";
   care.step++;
   if (care.integrity === 0 || care.step >= contract.triage.length) {
-    report(run, contract, care.integrity > 0, care.integrity > 0 ? "Patient transféré vivant." : "Signal vital perdu en vol.");
+    report(run, contract, care.integrity > 0, care.integrity > 0 ? "Client transféré vivant." : "Signal vital perdu en vol.");
   }
 }
 

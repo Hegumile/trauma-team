@@ -1,3 +1,4 @@
+import { developer } from "../../edition.mjs";
 /* eslint-env jquery */
 import LOGGER from "../utils/cpr-logger.js";
 import CPR from "./config.js";
@@ -1260,7 +1261,7 @@ export default function registerHandlebarsHelpers() {
    * Return true/false depending on whether debugElements setting in the game is enabled
    */
   Handlebars.registerHelper("cprIsDebug", () => {
-    return game.settings.get(game.system.id, "debugElements");
+    return developer && game.settings.get(game.system.id, "debugElements");
   });
 
   /* Emit a debug message to the dev log

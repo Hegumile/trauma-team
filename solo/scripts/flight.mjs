@@ -1,3 +1,4 @@
+import { developer } from "../../edition.mjs";
 import { difficulty, rng } from "./game.mjs";
 
 const SIZE = {width: 860, height: 480};
@@ -7,18 +8,27 @@ const movement = new Map(Object.entries({
   ArrowUp:[0,-1], z:[0,-1], w:[0,-1], ArrowDown:[0,1], s:[0,1]
 }));
 const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
-const near = (a,b,radius) => (a.x-b.x)**2+(a.y-b.y)**2 < radius**2;
+// Distance to the centre line of the rounded hull, in vehicle coordinates.
+function touchesShip(o,ship){
+  const x=ship.x-o.x,y=ship.y-o.y;
+  const along=Math.max(0,Math.abs(x*o.dx+y*o.dy)-(o.length/2-o.radius));
+  const across=x*o.dy-y*o.dx;
+  return along**2+across**2<(o.radius+shipRadius)**2;
+}
 
 export const flightDefaults = Object.freeze({
-  speed:175, inertia:160, traffic:100, density:100, brightness:65,
+  speed:340, inertia:350, traffic:160, density:160, brightness:100,
   collisions:true, debug:false
 });
 const types = [
-  {kind:"drone",radius:20},
-  {kind:"cargo",radius:30},
-  {kind:"patrol",radius:24}
+  {kind:"drone",length:42,radius:12,pace:1.75,crop:[62,301,426,414]},
+  {kind:"cargo",length:196,radius:29,pace:0.55,crop:[1118,8,324,1008]},
+  {kind:"navi",length:92,radius:15,pace:1,crop:[72,8,656,1944]}
 ];
 const shipRadius=15;
+const approaches=[
+  {dx:0,dy:1}, {dx:0,dy:-1}, {dx:1,dy:0}, {dx:-1,dy:0}
+];
 
 export class FlightGame {
   constructor(contract, seed, image, finish, settings={...flightDefaults}) {
@@ -36,6 +46,10 @@ export class FlightGame {
     this.settings = settings;
     this.city = new Image();
     this.city.src = new URL("../assets/night-city-flight.png",import.meta.url);
+    this.trafficAtlas = new Image();
+    this.trafficAtlas.src = new URL("../assets/flight-traffic.png",import.meta.url);
+    this.civilian = new Image();
+    this.civilian.src = new URL("../assets/navi-civile.png",import.meta.url);
     this.sprite = new Image();
     this.sprite.src = image;
     this.finish = finish;
@@ -91,7 +105,7 @@ export class FlightGame {
   tick = now => {
     const dt=Math.min(0.04,(now-(this.last??now))/1000);
     this.last=now;
-    if(this.canvas?.isConnected && !this.paused && !document.hidden) {
+    if(this.canvas?.isConnected && !this.paused && !document.hidden && this.trafficAtlas.complete && this.civilian.complete) {
       this.step(dt);
       this.draw();
       if(this.hull<=0 || this.time>=this.delay) {
@@ -134,41 +148,56 @@ export class FlightGame {
     }
   }
 
-  spawnTraffic() {
+  spawnTraffic(speed) {
+    const type=types[this.roll(types.length)];
+    const margin=type.length/2;
+    const available=approaches.filter(({dx,dy})=>{
+      const distance=dx ? (dx>0?this.ship.x:SIZE.width-this.ship.x)
+        : (dy>0?this.ship.y:SIZE.height-this.ship.y);
+      return this.time+(distance+margin)/(speed*type.pace)<this.delay+1;
+    });
+    if(!available.length)return;
+    const {dx,dy}=available[this.roll(available.length)];
+    const span=dx?SIZE.height:SIZE.width;
+    const target=dx?this.ship.y:this.ship.x;
     // At most two occupied lanes out of five. Keep each formation parallel.
-    const laneWidth=SIZE.width/5;
+    const laneWidth=span/5;
     const alignWithShip=!this.randomLane;
-    const lane=alignWithShip?Math.floor(this.ship.x/laneWidth):this.roll(5);
+    const lane=alignWithShip?Math.floor(target/laneWidth):this.roll(5);
     this.randomLane=!this.randomLane;
     const lanes=[lane];
     if(this.roll(100)<this.tier*23)lanes.push((lane+2+this.roll(2))%5);
     for(const index of lanes){
-      const center=index===lane && alignWithShip ? this.ship.x : (index+0.5)*laneWidth;
-      this.obstacles.push({...types[this.roll(types.length)],
-        x:clamp(center+this.roll(51)-25,40,SIZE.width-40),y:-40});
+      const center=index===lane && alignWithShip ? target : (index+0.5)*laneWidth;
+      const offset=clamp(center+this.roll(51)-25,40,span-40);
+      this.obstacles.push({...type,dx,dy,
+        x:dx===0?offset:dx>0?-margin:SIZE.width+margin,
+        y:dy===0?offset:dy>0?-margin:SIZE.height+margin});
     }
   }
 
   step(dt) {
     this.time+=dt;
     this.steer(dt);
-    const speed=(92+this.tier*12)*this.settings.traffic/100;
+    const speed=(115+this.tier*15)*this.settings.traffic/100;
     this.nextWave-=dt*this.settings.density/100;
-    if(this.nextWave<=0 && this.time+(this.ship.y+40)/speed<this.delay+1){
-      this.spawnTraffic();
+    if(this.nextWave<=0){
+      this.spawnTraffic(speed);
       this.nextWave=3.25-this.tier*0.35;
     }
     for(const obstacle of this.obstacles){
-      obstacle.y+=speed*dt;
+      obstacle.x+=obstacle.dx*speed*obstacle.pace*dt;
+      obstacle.y+=obstacle.dy*speed*obstacle.pace*dt;
       if(this.settings.collisions && this.time>=(this.safeUntil??0)
-        && near(obstacle,this.ship,obstacle.radius+shipRadius)){
+        && touchesShip(obstacle,this.ship)){
         obstacle.dead=true;
         this.safeUntil=this.time+1.5;
         this.hits++;
         this.hull--;
       }
     }
-    this.obstacles=this.obstacles.filter(o=>!o.dead && o.y<SIZE.height+44);
+    this.obstacles=this.obstacles.filter(o=>!o.dead && o.x>-o.length/2 && o.x<SIZE.width+o.length/2
+      && o.y>-o.length/2 && o.y<SIZE.height+o.length/2);
   }
 
   draw() {
@@ -183,7 +212,9 @@ export class FlightGame {
       g.drawImage(city,0,(height-h)*(1-Math.min(this.time/this.delay,1)),width,h);
       g.globalAlpha=1;
     }
-    for(const obstacle of this.obstacles)drawTraffic(g,obstacle,this.time);
+    for(const obstacle of this.obstacles){
+      drawTraffic(g,obstacle,obstacle.kind==="navi"?this.civilian:this.trafficAtlas);
+    }
     g.save();
     g.translate(ship.x,ship.y);
     g.rotate(ship.vx/settings.speed*0.19);
@@ -199,65 +230,61 @@ export class FlightGame {
     g.fillStyle="#93ffef";
     for(const x of [-14,10])g.fillRect(x,36,4,8-ship.vy/settings.speed*4);
     g.restore();
-    if(settings.debug){
+    if(developer && settings.debug){
       g.strokeStyle="#bfff34";g.lineWidth=2;
-      for(const o of [...this.obstacles,ship]){
-        g.beginPath();g.arc(o.x,o.y,o.radius??shipRadius,0,Math.PI*2);g.stroke();
+      g.beginPath();g.arc(ship.x,ship.y,shipRadius,0,Math.PI*2);g.stroke();
+      for(const o of this.obstacles){
+        const w=o.dx?o.length:2*o.radius,h=o.dy?o.length:2*o.radius;
+        g.beginPath();g.roundRect(o.x-w/2,o.y-h/2,w,h,o.radius);g.stroke();
       }
     }
     const label="Coque "+this.hull+"/5 · Arrivée dans "+Math.max(0,Math.ceil(this.delay-this.time))+" s"
       +(!settings.collisions?" · Entraînement":"")
-      +(settings.debug?" · "+Math.round(Math.hypot(ship.vx,ship.vy))+" px/s":"");
+      +(developer && settings.debug?" · "+Math.round(Math.hypot(ship.vx,ship.vy))+" px/s":"");
     if(this.status && this.status.textContent!==label)this.status.textContent=label;
   }
 }
 
-function drawTraffic(g,{x,y,kind,radius},time){
+// All source images face up. Downsample once for the small flight canvas.
+const hulls=new Map();
+function trafficHull(atlas,{kind,crop,length}){
+  if(hulls.has(kind))return hulls.get(kind);
+  const canvas=document.createElement("canvas");
+  canvas.height=length;
+  canvas.width=Math.round(length*crop[2]/crop[3]);
+  const g=canvas.getContext("2d");
+  g.imageSmoothingQuality="high";
+  if(kind==="drone")g.filter="brightness(1.65) saturate(1.4)";
+  if(kind==="cargo")g.filter="brightness(1.25)";
+  g.drawImage(atlas,...crop,0,0,canvas.width,length);
+  hulls.set(kind,canvas);
+  return canvas;
+}
+
+function drawTraffic(g,o,atlas){
   g.save();
-  g.translate(x,y);
-  const rect=(color,x,y,w,h)=>{
-    g.fillStyle=color;
-    g.fillRect(x,y,w,h);
-  };
-  const circle=(color,x,y,r)=>{
-    g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,2*Math.PI);g.fill();
-  };
-  g.shadowColor="#000";g.shadowBlur=8;
-  circle("#150c16bb",0,0,radius+4);
-  g.shadowBlur=0;
-  g.lineWidth=3;g.strokeStyle="#ff7951";
-  for(let i=0;i<4;i++){
-    g.beginPath();g.arc(0,0,radius+7,i*Math.PI/2+0.3,(i+1)*Math.PI/2-0.3);g.stroke();
-  }
-  if(kind==="drone"){
-    for(const dx of [-13,13])for(const dy of [-13,13]){
-      circle("#a5bac4",dx,dy,9);
-      circle("#162434",dx,dy,7);
-      g.save();g.translate(dx,dy);g.rotate(time*25);
-      rect("#7797ab",-6,-1,12,2);g.restore();
-    }
-    rect("#ff633e",-8,-12,16,24);
-    circle("#241d24",0,4,6);circle("#fff6cc",0,4,3);
-  }else if(kind==="cargo"){
-    rect("#372521",-28,-17,56,34);
-    rect("#ffb231",-25,-15,50,30);
-    for(let i=-21;i<=21;i+=6)rect("#b65919",i,-13,3,26);
-    for(const dy of [-24,16]){
-      rect("#9aafbd",-19,dy,38,8);
-      rect("#293446",-16,dy+2,32,4);
-    }
-    rect("#181e29",-14,-7,28,14);
-    g.fillStyle="#ffe19c";g.font="bold 11px monospace";g.fillText("KANG",-13,4);
+  g.translate(o.x,o.y);
+  g.rotate(Math.atan2(o.dx,-o.dy));
+  g.shadowColor="#000";
+  g.shadowBlur=5;
+  if(atlas.naturalWidth){
+    const hull=trafficHull(atlas,o);
+    g.drawImage(hull,-hull.width/2,-o.length/2);
   }else{
-    rect("#dde4ef",-13,-25,26,50);
-    rect("#173250",-11,6,22,12);
-    for(const dx of [-21,13]){
-      rect("#8098ad",dx,-15,8,31);rect("#1e3145",dx+2,-12,4,25);
-    }
-    const flash=Math.sin(time*10)>0;
-    rect(flash?"#ff3744":"#9b2939",-13,-3,13,6);
-    rect(flash?"#2359bd":"#37bdff",0,-3,13,6);
-    g.fillStyle="#10273c";g.font="bold 9px monospace";g.fillText("NCPD",-11,-9);
+    g.fillStyle="#d7dee6";
+    g.beginPath();g.roundRect(-o.radius,-o.length/2,2*o.radius,o.length,o.radius);g.fill();
+  }
+  if(o.kind==="drone"){
+    g.shadowColor="#ff1500";g.shadowBlur=6;
+    g.fillStyle="#ff3020";
+    g.beginPath();g.arc(0,-13,3,0,Math.PI*2);g.fill();
+    g.fillStyle="#fff6dc";
+    g.beginPath();g.arc(0,-13,1.5,0,Math.PI*2);g.fill();
+  }else if(o.kind==="navi"){
+    g.shadowColor="#ffde9c";g.shadowBlur=4;
+    g.fillStyle="#fff6dc";g.fillRect(-6,-46,12,1.5);
+    g.shadowColor="#ff1313";
+    g.fillStyle="#ff3737";g.fillRect(-8,44,16,1.5);
   }
   g.restore();
 }

@@ -4,7 +4,7 @@ import { catalog, changeKit, worn, stock, deploy, loadout, offers, buyers, legac
 import cemk from "../content/cemk.mjs";
 import red from "../content/red.mjs";
 import { CREW, buildMission, CONTRACTS, report } from "../scripts/game.mjs";
-import { applyKit, buildAttack, stabilizePatient } from "../scripts/cpr.mjs";
+import { applyKit, buildAttack, stabilizeClient } from "../scripts/cpr.mjs";
 
 const find = en=>catalog.find(r=>r.en===en);
 const start = ()=>({phase:"dispatch",credits:10000,history:[],flags:{},sorties:0});
@@ -119,7 +119,7 @@ test("Power, tir visé Unity, Smart et dépenses par attaque",async t=>{
       getFlag:()=>true,update:data=>{mag=data["system.magazine.value"];},
       createRoll:()=>({formula:gun.damage,resultTotal:20,rollCardExtraArgs:{},wasCritical:()=>true,bonusDamage:5,roll(){formula=this.formula;}})};
     const actor={itemTypes:{weapon:[item]},system:{externalData:{}},getSkillLevel:()=>6};
-    const result=await buildAttack({actor},{},4,aimed,false,false,false,kit);
+    const result=await buildAttack({actor},{actor:{getStat:()=>7}},4,aimed,false,false,kit);
     assert.equal(formula,dice);
     assert.equal(result.damage.bonus,bonus);
     assert.equal(result.attack,aimed?20:21);
@@ -129,8 +129,26 @@ test("Power, tir visé Unity, Smart et dépenses par attaque",async t=>{
 test("Un bonus médical fait franchir le seuil strict de stabilisation",async()=>{
   const actor={itemTypes:{skill:[{name:"First Aid",createRoll:()=>({roll(){},resultTotal:15})}]}};
   let hp=0;
-  const patient={system:{derivedStats:{hp:{value:0,max:20}}},update:data=>{hp=Object.values(data)[0];}};
-  assert.equal((await stabilizePatient(actor,patient)).success,false);
-  assert.equal((await stabilizePatient(actor,patient,1)).success,true);
+  const client={system:{derivedStats:{hp:{value:0,max:20}}},update:data=>{hp=Object.values(data)[0];}};
+  assert.equal((await stabilizeClient(actor,client)).success,false);
+  assert.equal((await stabilizeClient(actor,client,1)).success,true);
   assert.equal(hp,1);
+});
+
+test("La défense conserve le meilleur score entre portée et esquive dès 8 en REF", async () => {
+  const item = {
+    system: { isRanged: true, equipped: "equipped", weaponType: "heavyPistol", magazine: { value: 8 } },
+    getFlag: () => true, update() {},
+    createRoll: () => ({ roll() {}, resultTotal: 13 })
+  };
+  const source = { actor: { system: { externalData: {} }, itemTypes: { weapon: [item] } } };
+  for (const [ref, dodge, expected] of [[7, 19, 13], [8, 9, 13], [8, 13, 13], [8, 19, 19]]) {
+    let rolls = 0;
+    const skill = { name: "Esquive", createRoll: () => ({ roll() { rolls++; }, resultTotal: dodge }) };
+    const victim = { actor: { getStat: () => ref, itemTypes: { skill: [skill] } } };
+    const result = await buildAttack(source, victim, 4, false);
+    assert.equal(result.defense, expected);
+    assert.equal(rolls, ref >= 8 ? 1 : 0);
+    assert.equal(result.damage, undefined);
+  }
 });

@@ -1,5 +1,5 @@
 import { element as el, button } from "./editor.mjs";
-import { CREW, crewPortrait } from "./game.mjs";
+import { humanityOf, CREW, crewPortrait } from "./game.mjs";
 import { crewEquipment } from "./cpr.mjs";
 import { offers, buyers, legacyReserve, changeKit, stock, worn, loadout, conflicts, effects } from "./armory.mjs";
 
@@ -30,7 +30,7 @@ export function armoryView(app) {
   const unit=CREW.find(u=>u.id===s.agent), id=unit.id, base=crewEquipment(id), kit=loadout(run,id), items=worn(run,id);
   const title=el("div",{className:"lr-arm-title"},button("← Dispatch",()=>{app.shop=null;app.render();}),
     el("h2",{},"Armurerie"),el("strong",{},money(run.credits)));
-  const agents=el("nav",{className:"lr-arm-team","aria-label":"Attribution"},CREW.map(u=>
+  const agents=el("nav",{className:"lr-arm-team","aria-label":"Attribution"},CREW.filter(u=>humanityOf(run,u.id)>0).map(u=>
     button(el("span",{},el("img",{src:foundry.utils.getRoute(crewPortrait(u.id)),alt:""}),
       el("span",{},el("strong",{},u.name),el("small",{},u.role))),
     ()=>{app.shop={agent:u.id};app.render();},{kind:u.id===id?"lr-selected":"","aria-pressed":String(u.id===id)})));
@@ -44,7 +44,7 @@ export function armoryView(app) {
     s.selected=r.id;
     for(const node of list.children) node.classList.toggle("lr-selected",node.dataset.key===r.id);
     const owned=items.includes(r), left=stock(run,r), replacing=items.filter(x=>x!==r&&conflicts(x,r));
-    const users=CREW.filter(u=>buyers(r).includes(u.id)).map(u=>u.name);
+    const users=CREW.filter(u=>humanityOf(run,u.id)>0 && buyers(r).includes(u.id)).map(u=>u.name);
     const key=Object.keys(r.bonus)[0];
     const redundant=key && kit.bonus[key]>=r.bonus[key];
     detail.replaceChildren(

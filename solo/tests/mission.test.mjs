@@ -121,6 +121,22 @@ test("Une simulation utilise le brouillon et ne modifie pas la mission",()=>{
   assert.deepEqual(app.run,before);
 });
 
+test("Le DAE se teste indépendamment du contrat et confirme le résultat",()=>{
+  const app=session(), cues=[];
+  globalThis.requestAnimationFrame=()=>1;
+  globalThis.cancelAnimationFrame=()=>{};
+  app.audio={medicalCue:success=>cues.push(success)};
+  const before=structuredClone(app.run);
+  app.careDraft={...careDefaults,automatic:true,delay:0};
+  for (const key of ["fibrillation","choc"]) {
+    app.testCare("fibrillation");
+    app.carePulse.mode="alert";
+    app.pickCareModule(key);
+  }
+  assert.deepEqual(cues,[true,false]);
+  assert.deepEqual(app.run,before);
+});
+
 test("Les voix de blessure ne se déclenchent que pour une perte de PV",async()=>{
   const app=session(), calls=[];
   app.audio={pain:unit=>calls.push(unit.id)};
@@ -146,4 +162,50 @@ test("Signatures de tir distinctes",()=>{
   audio.tone=audio.texture=()=>{};
   for (const type of ["smg","assaultRifle","heavyPistol","medPistol","shotgun","turret","heavySmg","vHeavyPistol","sniperRifle","grenadeLauncher","rocketLauncher"]) audio.gunshot(false,type);
   assert.equal(rates.size,11);
+});
+
+test("Le moniteur accélère et les appareils respectent le mode silencieux",()=>{
+  const audio=new SoloAudio(), events=[];
+  audio.context={state:"running",currentTime:0,
+    createBuffer:()=>({copyToChannel:data=>{
+      assert.ok(data.length && data.every(v=>Number.isFinite(v) && Math.abs(v)<1));
+      events.push(data.length);
+    }}),
+    createBufferSource:()=>({connect(){},start(){}})};
+  audio.muted=false;
+  const normal=audio.medicalBeat(90,false,Infinity);
+  const critical=audio.medicalBeat(20,true,Infinity);
+  assert.ok(normal>critical && critical>audio.medicalBeat(20,true,900));
+  const sounds=new Set();
+  for (const key of ["hémorragie","respiration","choc","fibrillation"]) {
+    events.length=0;
+    audio.medicalDevice(key,true);
+    assert.ok(events.length);
+    sounds.add(JSON.stringify(events));
+  }
+  assert.equal(sounds.size,4);
+  audio.muted=true;
+  events.length=0;
+  audio.medicalBeat(10,true,500);
+  audio.medicalDevice("fibrillation");
+  audio.medicalAlert();
+  audio.medicalCue(false);
+  assert.equal(events.length,0);
+});
+
+test("Les extraits médicaux restent dans le fichier et la décharge coupe la charge",async()=>{
+  const {clips}=await import("../scripts/medical-audio.mjs");
+  const file=readFileSync(new URL("../assets/navi-medical.wav",import.meta.url));
+  const duration=file.readUInt32LE(40)/file.readUInt32LE(28);
+  for(const [offset,length] of Object.values(clips)) assert.ok(offset>=0 && length>0 && offset+length<=duration+.00001);
+  const audio=new SoloAudio(), started=[];
+  audio.muted=false;
+  audio.medicalBank={duration};
+  audio.context={state:"running",currentTime:0,createGain:()=>({gain:{},connect(){}}),
+    createBufferSource:()=>({playbackRate:{},connect(gain){return gain;},
+      start(time,offset,length){started.push([offset,length]);},stop(){this.stopped=true;}})};
+  audio.medicalDevice("fibrillation");
+  audio.medicalDevice("fibrillation",true);
+  assert.equal(audio.priming.stopped,true);
+  assert.deepEqual(started,[clips.charge,clips.shock]);
 });

@@ -20,6 +20,31 @@ function mission() {
   return native;
 }
 
+test("Le zoom centre les deux personnages hors du panneau puis revient au groupe", async () => {
+  const native = mission();
+  const initial = structuredClone(canvas.stage);
+  window.matchMedia = () => ({ matches: false });
+  canvas.animatePan = async position => canvas.pan(position);
+  const result = await native.frameAction(native.tactical, 1, 3, () => {
+    const { pivot, scale } = canvas.stage;
+    assert.ok(scale.x > initial.scale.x);
+    assert.equal(700 + (2.5 * 96 - pivot.x) * scale.x, 525);
+    assert.equal(native.browse(100, 0), false);
+    return 42;
+  });
+  assert.equal(result, 42);
+  assert.deepEqual(canvas.stage, initial);
+  await assert.rejects(native.frameAction(native.tactical, 1, 3, () => { throw Error("tir"); }), /tir/);
+  assert.deepEqual(canvas.stage, initial);
+  assert.equal(native.camera.moving, false);
+});
+
+test("La réduction des animations conserve la vue pendant l’action", async () => {
+  const native = mission();
+  window.matchMedia = () => ({ matches: true });
+  assert.equal(await native.frameAction(native.tactical, 1, 3, () => 42), 42);
+});
+
 test("La vue libre conserve les cases explorées et reste en place jusqu'à une action", () => {
   const native = mission();
   const t = native.tactical;
@@ -45,6 +70,15 @@ test("Le défilement en diagonale s'arrête dès le retour au groupe", () => {
   globalThis.cancelAnimationFrame = () => { next = null; };
   native.scrollAt(1049, 450);
   assert.equal(next, undefined, "Aucun défilement avant le panneau");
+  for (const [x, y, vx, vy] of [
+    [54, 450, -150, 0], [1346, 450, 150, 0],
+    [700, 116, 0, -150], [700, 846, 0, 150]
+  ]) {
+    native.scrollAt(x, y);
+    assert.deepEqual(native.velocity, { x: vx, y: vy });
+    native.scrollAt(72, 134);
+    assert.equal(next, null);
+  }
   native.scrollAt(1399, 899);
   next(performance.now() + 16);
   assert.ok(canvas.stage.pivot.x > initial.pivot.x);

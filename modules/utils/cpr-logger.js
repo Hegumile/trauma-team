@@ -1,3 +1,4 @@
+import { developer } from "../../edition.mjs";
 /* eslint no-console:0 */
 export default class LOGGER {
   static log(msg) {
@@ -5,7 +6,7 @@ export default class LOGGER {
   }
 
   static debug(msg) {
-    if (game.settings.get(game.system.id, "debugLogs")) {
+    if (developer && game.settings.get(game.system.id, "debugLogs")) {
       console.debug(`CPR DBG | ${msg}`);
       if (typeof msg === "object" && msg !== null) {
         console.log(msg);
@@ -14,7 +15,7 @@ export default class LOGGER {
   }
 
   static debugObject(obj) {
-    if (game.settings.get(game.system.id, "debugLogs")) {
+    if (developer && game.settings.get(game.system.id, "debugLogs")) {
       console.debug(obj);
     }
   }
@@ -24,7 +25,7 @@ export default class LOGGER {
   }
 
   static trace(msg) {
-    if (game.settings.get(game.system.id, "traceLogs")) {
+    if (developer && game.settings.get(game.system.id, "traceLogs")) {
       console.log(`CPR TRC | ${msg}`);
     }
   }

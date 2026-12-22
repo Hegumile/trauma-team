@@ -1,4 +1,5 @@
 import { CREW, dialoguePortrait } from "./game.mjs";
+import { termKey, validateTerms } from "./lexicon.mjs";
 
 const ID = /^[a-z][a-z0-9_-]{0,47}$/;
 const reserved = new Set(["constructor", "prototype", "__proto__"]);
@@ -40,6 +41,7 @@ export function validateCampaign(campaign) {
   for (const node of campaign.nodes) {
     if (!validId(node?.id) || ids.has(node.id)) throw new Error("Chaque scène doit avoir un identifiant unique (a-z, 0-9, _ ou -).");
     ids.add(node.id);
+    if (typeof node.text === "string") validateTerms(node);
     if (!["title", "speaker", "text"].every(key => typeof node[key] === "string") ||
         !Array.isArray(node.choices) || node.choices.length > 15 ||
         !validImage(node.image) || !validImage(node.portrait) ||
@@ -85,10 +87,58 @@ export function button(text, onclick, { kind = "", disabled = false, ...attribut
   return el("button", { type: "button", className: kind, onclick, disabled, ...attributes }, text);
 }
 
+export function tutorialOption(target, stage, label) {
+  return el("label", {className:"lr-guide-option"},
+    el("input", {type:"checkbox", checked:target.tutorials?.[stage] === true,
+      onchange:event => {
+        target.tutorials = {...target.tutorials, [stage]:event.target.checked};
+      }}), label);
+}
+
 function field(label, value, edit, multiline = false) {
   const input = el(multiline ? "textarea" : "input", { oninput: event => edit(event.target.value) });
   input.value = value ?? "";
   return el("label", {}, label, input);
+}
+
+function dialogueField(node, draft) {
+  const dialogue = field(controls.text, node.text, value => { node.text = value; }, true);
+  const input = dialogue.querySelector("textarea");
+  const list = el("div", { className: "lr-terms" });
+  const hint = el("p", { role: "status" });
+  const entries = () => draft.nodes.flatMap(scene => scene.terms ?? []);
+  function refresh() {
+    list.replaceChildren(...(node.terms ?? []).map(entry => {
+      const definition = field("Définition de « " + entry.term + " »", entry.definition, value => {
+        for (const other of entries()) {
+          if (termKey(other.term) === termKey(entry.term)) other.definition = value;
+        }
+      }, true);
+      return el("div", {}, definition, button("Retirer de cette scène", () => {
+        node.terms = node.terms.filter(other => other !== entry);
+        refresh();
+      }));
+    }));
+  }
+  refresh();
+  const mark = button("Ajouter la sélection au lexique", () => {
+    const term = input.value.slice(input.selectionStart, input.selectionEnd).trim();
+    if (!term) {
+      hint.textContent = "Sélectionnez un mot ou une expression dans le dialogue.";
+      input.focus();
+      return;
+    }
+    hint.textContent = "";
+    const same = entry => termKey(entry.term) === termKey(term);
+    const terms = node.terms ??= [];
+    if (!terms.some(same)) {
+      terms.push({ term, definition: entries().find(same)?.definition ?? "" });
+      refresh();
+    }
+    list.querySelectorAll("textarea")[terms.findIndex(same)].focus();
+  });
+  return el("div", { className: "lr-terms" }, dialogue, mark, hint,
+    el("small", {}, "Toutes les occurrences de cette scène seront marquées. La définition est commune aux scènes qui utilisent le même terme."), list);
 }
 
 function select(label, value, options, edit) {
@@ -125,6 +175,7 @@ function imageField(label, value, edit, presets) {
   return el("div", { className: "lr-image-field" }, el("label", {}, label, input), pick, library);
 }
 
+// BEGIN EDITOR
 export class CampaignEditor {
   constructor(campaign, { contracts = [], save, close, preview, confirm }) {
     this.draft = structuredClone(campaign);
@@ -197,7 +248,9 @@ export class CampaignEditor {
             this.selected = draft.start;
             this.render();
           }, { disabled: draft.nodes.length <= 1 })),
-        Object.entries(controls).map(([key, label]) => field(label, node[key], value => { node[key] = value; }, key === "text")),
+        tutorialOption(node, "novel", "Mode didacticiel pour cette scène"),
+        Object.entries(controls).map(([key, label]) => key === "text" ? dialogueField(node, draft)
+          : field(label, node[key], value => { node[key] = value; })),
         imageField("Décor de la scène (facultatif)", node.image, value => { node.image = value; }),
         imageField("Portrait du personnage (facultatif)", node.portrait, value => { node.portrait = value; }, portraits),
         select("Entrée du personnage", node.portraitSide ?? "right",
@@ -251,5 +304,4 @@ export class CampaignEditor {
     }
   }
 }
-
-
+// END EDITOR
