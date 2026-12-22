@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "flags": {
     "featureVideoURL": ""
   },
@@ -684,7 +684,7 @@
   "background": "systems/trauma-team/images/Foundry-Background.webp",
   "url": "https://github.com/Hegumile/trauma-team",
   "manifest": "https://github.com/Hegumile/trauma-team/releases/latest/download/system.json",
-  "download": "https://github.com/Hegumile/trauma-team/releases/download/v1.1.0/trauma-team.zip",
+  "download": "https://github.com/Hegumile/trauma-team/releases/download/v1.2.0/trauma-team.zip",
   "bugs": "https://github.com/Hegumile/trauma-team/issues",
   "license": "GPL v3",
   "relationships": {
