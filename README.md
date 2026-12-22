@@ -8,11 +8,15 @@
   <a href="https://github.com/Hegumile/trauma-team/releases/latest">Dernière version</a>
 </div>
 
-## Un appel. Trois agents. Un client à ramener.
+## À la tête d’une équipe de Trauma Team
 
-Le dispatch te propose un contrat Platine. Tu as **36 tours** pour stabiliser le client ou le mettre à bord. Tu peux foncer vers sa position avec Patch, ou envoyer Echo repérer un passage à couvert. Et si ta Navi percute un appareil pendant l’approche, le client en subit déjà les conséquences.
+Dans **Trauma Team — Ligne rouge**, tu incarnes le nouveau superviseur d’une équipe de Trauma Team à Night City. Tu es responsable des opérations de secours en zone hostile, de la préparation des missions à l’évacuation des clients.
 
-**Trauma Team — Ligne rouge** mêle pilotage, combat au tour par tour et roman visuel. Le système intègre le moteur Cyberpunk RED, les scènes tactiques, les dialogues et les sons du jeu.
+Pour chaque contrat, tu sélectionnes **trois agents parmi six** selon leurs spécialités, tu répartis leur équipement et tu pilotes la Navi jusqu’à la zone d’intervention. Au sol, tu coordonnes les déplacements et les tirs au tour par tour, tu prodigues les soins d’urgence et tu organises l’extraction.
+
+Entre les missions, tu dépenses tes primes à l’armurerie et tu découvres l’histoire de ton équipe au fil de dialogues à embranchements.
+
+Cette campagne solo pour **Foundry VTT 14** associe gestion d’équipe, combat tactique et roman visuel dans l’univers de **Cyberpunk RED**.
 
 ## Installation
 
