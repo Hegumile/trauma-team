@@ -840,8 +840,8 @@ export class NativeScene {
     return Math.max(0, before - target.hp);
   }
 
-  async strike(t, attacker, target, aimed) {
-    const fire = () => this.performStrike(t, attacker, target, aimed);
+  async strike(t, attacker, target, aimed, accuracy = 0) {
+    const fire = () => this.performStrike(t, attacker, target, aimed, accuracy);
     const visible = visibleCells(t);
     if ((attacker.enemy && !visible.has(attacker.pos)) || (target.enemy && !visible.has(target.pos))) return fire();
     return this.frameAction(t, attacker.pos, target.pos, fire);
@@ -857,7 +857,7 @@ export class NativeScene {
     unit.rotation = rotation;
   }
 
-  async performStrike(t, attacker, target, aimed) {
+  async performStrike(t, attacker, target, aimed, accuracy = 0) {
     const source = this.token(attacker.id), victim = this.token(target.id);
     const turret = attacker === t.navi;
     if (!turret) {
@@ -872,7 +872,7 @@ export class NativeScene {
     const meters = this.scene.grid.measurePath([
       center(attacker.pos,t), { x: victim.x + GRID / 2, y: victim.y + GRID / 2 }
     ]).distance;
-    const result = await buildAttack(source, victim, meters, aimed, attacker.enemy, target.enemy, attacker.kit, coverBonus(t, attacker, target), attacker.inCover ? COVER_PENALTY : 0);
+    const result = await buildAttack(source, victim, meters, aimed, attacker.enemy, target.enemy, attacker.kit, coverBonus(t, attacker, target), attacker.inCover ? COVER_PENALTY : 0, accuracy);
     if (!result) return null;
     const shown = canvas.scene?.id === this.scene.id;
     if (shown) await tracer(turret ? center(attacker.pos,t) : spriteCenter(attacker,source,t), spriteCenter(target,victim,t), Boolean(result.damage), result.burst,

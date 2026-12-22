@@ -2,7 +2,7 @@ import { developer, togglePlayerPreview } from "../../edition.mjs";
 import { medicalStation, instruments, updateStation } from "./medical-station.mjs";
 import { defaultsReady } from '../../standalone.mjs';
 import {
-  isMedic, nearbyVictims, identifyVictim, resolveVictim, victimFee, neighbors, obstacleAction, useObstacle,
+  modes, modeFor, isMedic, nearbyVictims, identifyVictim, resolveVictim, victimFee, neighbors, obstacleAction, useObstacle,
   CONTRACTS, CREW, buildMission, units, distance, reachable, routeTo, explorationRoutes, canExtractHere, hasContact, visibleCells, scout,
   log, canShoot, turretTarget, canExtract, advanceEnemy, flankTarget, seekCover, throwGrenade, inBlast, adjacentCover, takeCover, coverBonus, COVER, COVER_PENALTY, newRun, pickChoice, report, triageStep, careChallenge, careDefaults, careImpulse,
   humanityOf, humanityStatus, maxHumanity, recordTeam, clientPortrait, crewPortrait, dialoguePortrait, missionRoundLimit, roundsRemaining, prepareMissionRounds, advanceMissionRound
@@ -345,6 +345,8 @@ export class SoloGame {
         el("div", { className: "lr-brand" }, el("span", { "aria-hidden": "true" }, "+"), developer ? "LIGNE ROUGE · DEV" : "LIGNE ROUGE"),
         el("strong", {}, stageNames[stage]),
         row(this.run ? badge(this.run.credits + " €$") : null,
+          this.run && !this.careTrial && ["play", "menu"].includes(this.screen)
+            ? button("Difficulté · " + modeFor(this.run).name, event => this.changeMode(event.currentTarget), { disabled: this.busy }) : null,
           button(this.audio.muted ? "Son coupé" : "Son actif", () => { this.audio.toggle(); this.render(); },
             { "aria-label": "Son du jeu", "aria-pressed": String(!this.audio.muted) }),
           button("Menu", () => this.goMenu(), { disabled: this.busy || this.screen === "menu" }),
@@ -495,6 +497,53 @@ export class SoloGame {
     this.render();
   }
 
+  chooseMode(current) {
+    return new Promise(resolve => {
+      const dialog = el("dialog", { className: "lr-confirm lr-difficulty", "aria-label": "Difficulté" },
+        el("h2", {}, "Choisir la difficulté"),
+        el("p", {}, "Modifiable à tout moment. Les soins déjà commencés gardent leur délai."),
+        el("form", { method: "dialog" },
+          modes.map(mode => el("button", { value: mode.id, "aria-pressed": String(current === mode.id) },
+            el("strong", {}, mode.name + (current === mode.id ? " · Actuel" : "")), mode.description)),
+          el("button", { value: "" }, "Annuler")));
+      dialog.addEventListener("close", () => {
+        dialog.remove();
+        resolve(dialog.returnValue);
+      }, { once: true });
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+  }
+
+  async changeMode(control) {
+    if (this.busy) return;
+    const flight = this.flightGame;
+    const pulse = this.carePulse;
+    const resume = flight && !flight.paused;
+    if (resume) flight.pause(true);
+    if (pulse) pulse.pausedAt = performance.now();
+    this.busy = true;
+    try {
+      const current = modeFor(this.run).id;
+      const mode = await this.chooseMode(current);
+      if (!mode || mode === current) return;
+      await game.settings.set(ID, "save", { ...this.run, mode });
+      this.run.mode = mode;
+      if (flight) flight.trafficFactor = modeFor(this.run).traffic;
+      control.textContent = "Difficulté · " + modeFor(this.run).name;
+    } catch (error) {
+      ui.notifications.error(error.message);
+    } finally {
+      this.busy = false;
+      if (resume && flight === this.flightGame) flight.pause(false);
+      if (pulse && pulse === this.carePulse) {
+        pulse.started += performance.now() - pulse.pausedAt;
+        delete pulse.pausedAt;
+        this.root.focus({ preventScroll: true });
+      }
+    }
+  }
+
   menu() {
     return el("div", { className: "lr-hero", style: "background-image:linear-gradient(90deg,#090f17eb,#090f17b3 30%,transparent 55%),url(" + asset("menu-trauma-team.png") + ")" },
       el("div", { className: "lr-hero-content" },
@@ -504,9 +553,11 @@ export class SoloGame {
           this.run ? button("Reprendre la partie", () => this.transaction(() => { this.screen = "play"; }), { kind: primary }) : null,
           button("Nouvelle partie", async () => {
             if (this.busy) return;
+            const mode = await this.chooseMode();
+            if (!mode) return;
             if (this.run && !await confirm("Remplacer la sauvegarde", "Commencer une nouvelle partie efface la progression solo de ce monde.")) return;
             return this.transaction(() => {
-              this.run = { ...newRun(this.campaign), campaign: structuredClone(this.campaign) };
+              this.run = { ...newRun(this.campaign, mode), campaign: structuredClone(this.campaign) };
               this.screen = "play";
             });
           }, { kind: this.run ? "" : primary }),
@@ -669,11 +720,14 @@ export class SoloGame {
   async acceptMission(run, selected) {
     const preview = run !== this.run;
     if (new Set(this.crew).size !== 3 || !this.crew.every(id=>canDeploy(run,id))) return;
+    const mode = preview ? await this.chooseMode() : this.run.mode;
+    if (preview && !mode) return;
     if (preview && !await confirm("Lancer une nouvelle partie",
       "Le brouillon non enregistré sera perdu. La mission remplacera la sauvegarde solo éventuelle.")) return;
     return this.transaction(() => {
       if (preview) {
         this.run = structuredClone(run);
+        this.run.mode = mode;
         this.screen = "play";
       }
       const contract = assignPlan(selected, this.library);
@@ -851,6 +905,7 @@ export class SoloGame {
           el("p",{},"Évite les cargos lourds et lents, les Navis civiles et les petits drones très rapides. Chaque impact endommage la coque et dégrade l’état du client."),
           button("Prendre les commandes",()=>{
             this.flightGame=new FlightGame(this.contract,this.run.seed,asset("navi-secours.png"),result=>this.finishFlight(result),settings);
+            this.flightGame.trafficFactor = modeFor(this.run).traffic;
             this.render();
           },{kind:primary})),
       el("p",{className:muted},"Flèches ou ZQSD pour piloter. Clique ou touche une destination, ou fais glisser pour ajuster le cap. Relâche les touches un peu avant de t’arrêter."));
@@ -1219,7 +1274,7 @@ export class SoloGame {
   }
 
   async resolveShot(t, attacker, target, aimed) {
-    const result = await this.native.strike(t, attacker, target, aimed);
+    const result = await this.native.strike(t, attacker, target, aimed, attacker.enemy ? modeFor(this.run).accuracy : 0);
     if (!result) return null;
     const outcome = result.damage ? result.hpLoss + " dégâts." : "tir manqué.";
     log(t, attacker.name + " → " + target.name + (result.penalty ? " · précision −" + result.penalty : "") + (result.cover ? " · couvert +" + result.cover : "") + (attacker.enemy ? " · " : " (" + result.attack + " / SD " + result.defense + ") · ") + outcome);
@@ -1526,7 +1581,7 @@ export class SoloGame {
     if(this.busy || this.carePulse || (!this.careTrial && this.run?.phase!=="care"))return;
     const pulse={mode:"waiting",started:performance.now(),
       ...careChallenge((this.careTrial ?? this.run).care.step,this.careTrial?.contract ?? this.contract,
-        this.careTrial ? this.careDraft : this.careSettings())};
+        this.careTrial ? this.careDraft : this.careSettings(), this.careTrial ? 1 : modeFor(this.run).time)};
     this.carePulse=pulse;
     pulse.nextBeat = 0;
     this.render();

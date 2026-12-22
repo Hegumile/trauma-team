@@ -656,8 +656,18 @@ export function advanceEnemy(t, enemy, canStep) {
   return candidates.sort((a, b) => score(a) - score(b))[0];
 }
 
-export function newRun(campaign) {
-  return { version: 1, phase: "novel", node: campaign.start, flags: {}, history: [], credits: 0, personnel: {}, sorties: 0 };
+export const modes = [
+  { id: "easy", name: "Recrue", traffic: 0.75, accuracy: -2, time: 1.3,
+    description: "Trafic réduit de 25 %, tirs ennemis à −2 et 30 % de temps en plus pour les soins." },
+  { id: "normal", name: "Standard", traffic: 1, accuracy: 0, time: 1,
+    description: "Trafic, précision ennemie et délais de soins habituels." },
+  { id: "hard", name: "Vétéran", traffic: 1.25, accuracy: 2, time: 0.8,
+    description: "Trafic accru de 25 %, tirs ennemis à +2 et 20 % de temps en moins pour les soins." }
+];
+export const modeFor = run => modes.find(mode => mode.id === run?.mode) ?? modes[1];
+
+export function newRun(campaign, mode = "normal") {
+  return { version: 1, mode, phase: "novel", node: campaign.start, flags: {}, history: [], credits: 0, personnel: {}, sorties: 0 };
 }
 
 export function tierSettings(library, level) {
@@ -750,12 +760,14 @@ export function careWindow(step, threat, settings = careDefaults) {
   return { left, right: left + width, duration };
 }
 
-export function careChallenge(step, contract, settings = careDefaults) {
+export function careChallenge(step, contract, settings = careDefaults, time = 1) {
+  const timing = careWindow(step, contract.threats, settings);
+  timing.duration *= time;
   return {
     settings,
     delay: settings.delay + Math.random() * settings.jitter,
-    reaction: settings.unlimited ? Infinity : [1750, 1390, 1080][difficulty(contract)-1] * settings.reaction / 100,
-    timing: careWindow(step, contract.threats, settings)
+    reaction: settings.unlimited ? Infinity : [1750, 1390, 1080][difficulty(contract)-1] * settings.reaction / 100 * time,
+    timing
   };
 }
 

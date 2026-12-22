@@ -209,7 +209,7 @@ async function rollCPR(test, silent) {
   test._computeResult();
 }
 
-export async function buildAttack(source, victim, meters, aimed, silent = false, targetEnemy = false, kit, cover = 0, penalty = 0) {
+export async function buildAttack(source, victim, meters, aimed, silent = false, targetEnemy = false, kit, cover = 0, penalty = 0, accuracy = 0) {
   const actor = source.actor;
   const item = weaponOf(actor);
   if (!item?.system.magazine.value) return null;
@@ -234,7 +234,7 @@ export async function buildAttack(source, victim, meters, aimed, silent = false,
   defense += cover;
   const attack = item.createRoll(aimed ? "aimed" : "attack", actor);
   await rollCPR(attack, silent);
-  const total = attack.resultTotal - penalty + (aimed ? kit?.bonus.aim??0 : 0)
+  const total = attack.resultTotal + accuracy - penalty + (aimed ? kit?.bonus.aim??0 : 0)
     + Math.max(kit?.bonus.hit??0,kit?.mode==="Smart"?1:0) + (kit?.gun?.quality==="excellent"?1:0);
   const hit = total > defense;
   let damage;

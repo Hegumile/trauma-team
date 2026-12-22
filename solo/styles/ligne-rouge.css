@@ -827,3 +827,14 @@ body:has(.lr-native.lr-edge-cursor) #board { cursor: none !important; }
   .lr-scope path { animation: lr-ecg 1s linear infinite; }
 }
 @keyframes lr-ecg { to { transform: translateX(-80px); } }
+
+.lr-confirm.lr-difficulty form { flex-direction: column; }
+.lr-confirm.lr-difficulty button {
+  height: auto; white-space: normal; text-align: left; padding: 10px 14px;
+  font-weight: 400; color: #e2f5fa; background: #102f3c;
+  display: block;
+}
+.lr-confirm.lr-difficulty strong { display: block; color: #81ecfa; font-size: 15px; }
+.lr-confirm.lr-difficulty button[aria-pressed=true] { border-color: #81ecfa; }
+.lr-confirm.lr-difficulty button:is(:hover,:focus-visible) { background: #205368; }
+.lr-confirm.lr-difficulty button:last-child { align-self: flex-end; }

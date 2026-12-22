@@ -44,6 +44,7 @@ export class FlightGame {
     this.nextWave = 0.6;
     this.randomLane = false;
     this.settings = settings;
+    this.trafficFactor = 1;
     this.city = new Image();
     this.city.src = new URL("../assets/night-city-flight.png",import.meta.url);
     this.trafficAtlas = new Image();
@@ -180,7 +181,7 @@ export class FlightGame {
     this.time+=dt;
     this.steer(dt);
     const speed=(115+this.tier*15)*this.settings.traffic/100;
-    this.nextWave-=dt*this.settings.density/100;
+    this.nextWave-=dt*this.settings.density/100*this.trafficFactor;
     if(this.nextWave<=0){
       this.spawnTraffic(speed);
       this.nextWave=3.25-this.tier*0.35;
