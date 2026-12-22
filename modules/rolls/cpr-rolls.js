@@ -178,6 +178,7 @@ export class CPRRoll {
     // Handle scenario where the "roll" was a static value
     if (this._roll.terms[0].formula !== String(this._roll.terms[0].total)) {
       this.faces = this._roll.terms[0].results.map((r) => r.result);
+      if (this.marginDice) this.faces.push(...this._roll.dice.at(-1).results.map((r) => r.result));
     } else {
       this.faces = [];
     }
@@ -775,7 +776,8 @@ export class CPRDamageRoll extends CPRRoll {
       this.autofireMultiplierMax
     );
     const damageMultiplier = this.isAutofire ? this.autofireMultiplier : 1;
-    return (this.initialRoll + this.totalMods()) * damageMultiplier;
+    const extra = this.marginDice ? this._roll.dice.at(-1).total : 0;
+    return (this.initialRoll - extra + this.totalMods()) * damageMultiplier + extra;
   }
 
   /**

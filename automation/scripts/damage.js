@@ -7,6 +7,7 @@ import { Bridge } from "./bridge.js";
 import { request, activeGM } from "./socket.js";
 import { postCard } from "./cards.js";
 import { applyWithSpecialShield } from "./special-shield.js";
+import { prepareDamage, addMarginDice } from "./margin.mjs";
 
 /**
  * Roll damage for a hit (attacker's client). Posts the system's damage card.
@@ -30,13 +31,14 @@ export async function rollDamage({
   if (autofireDamage) {
     dmg.autofireMultiplier = Math.max(1, margin || 1);
   }
-  Hooks.callAll("cprCombatAutomation.prepareDamage", {
+  prepareDamage({
     roll: dmg, attackType, margin: resolvedMargin, dvMargin, skillRank, useWeaponDamage,
   });
   const showDialog = setting("showDamageDialog");
   const go = await dmg.handleRollDialog({ ctrlKey: !showDialog, metaKey: false, type: "cca" }, actor, item);
   if (!go) return null;
   dmg = await item.confirmRoll(dmg);
+  addMarginDice(dmg, resolvedMargin);
   await dmg.roll();
 
   dmg.entityData = {

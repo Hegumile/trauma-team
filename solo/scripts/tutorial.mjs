@@ -10,9 +10,9 @@ const guides = {
   ],
   dispatch: [
     ["Comparer les contrats", "Vérifie la prime, le nombre d’hostiles et le délai pour stabiliser ou évacuer le client. Si plusieurs missions sont disponibles, utilise la carte ou la liste des contrats."],
-    ["Composer l’équipe", "Sélectionne trois agents. Pour en remplacer un, clique d’abord sur sa fiche pour libérer une place. Emmène un médecin si tu veux stabiliser le client sur place."],
+    ["Composer l’équipe", "Sélectionne trois agents. Pour en remplacer un, clique d’abord sur sa fiche pour libérer une place. Emmène Suture ou Patch pour identifier les victimes."],
     ["Soigner les blessés", "Les blessures persistent entre les sorties. À 0 PV, un agent ne peut plus partir. « Soins complets » lui rend tous ses PV pour 100 €$."],
-    ["Surveiller l’humanité", "Chaque agent commence à 50/60. Les décisions de soin peuvent faire gagner ou perdre 1d6 à chacun des trois agents. À zéro, l’agent démissionne en fin de sortie. Son équipement revient en réserve sans remboursement."],
+    ["Surveiller l’humanité", "Chaque agent commence à 50/60. Au dispatch, sélectionne un agent puis achète du bêtahalopéridol sur sa fiche pour regagner 2d6 points, jusqu’à 60. Les décisions de soin peuvent faire gagner ou perdre 1d6 à chacun des trois agents. À zéro, l’agent démissionne en fin de sortie. Son équipement revient en réserve sans remboursement."],
     ["Préparer le départ", "Ouvre « Armurerie · Dotations » pour équiper tes agents. Tu peux y consulter un didacticiel dédié. De retour au dispatch, clique sur « Accepter la mission »."]
   ],
   armory: [
@@ -27,21 +27,22 @@ const guides = {
     ["Faire une pause", "Ouvre « Paramètres » pour suspendre le vol et ajuster les réglages. Clique sur « Reprendre le vol » quand tu es prêt. Le didacticiel suspend aussi le vol."]
   ],
   cover: [
-    ["Se mettre à couvert", "Sélectionne un seul agent à côté d’un obstacle. Clique sur « Se mettre à couvert » au-dessus de l’obstacle pour dépenser une action. Le bouclier sur le pion confirme la protection."],
+    ["Manœuvrer devant un obstacle", "En mode déplacement, sélectionne un seul agent et clique sur un obstacle adjacent en ligne droite. Pour une action, Echo et Kite passent de l’autre côté. Rook et Fuse repoussent l’obstacle d’une case. La case derrière doit être libre."],
+    ["Se mettre à couvert", "Sélectionne un seul agent à côté d’un obstacle. Clique sur « Se mettre à couvert » au-dessus de l’obstacle pour dépenser une action. Le bouton − replie le panneau. Clique sur le petit bouclier pour le rouvrir. Le bouclier sur le pion confirme la protection."],
     ["Vérifier l’angle", `Tu gagnes +${COVER} en défense si le tir traverse un obstacle adjacent. Consulte la liste des tireurs face auxquels tu es protégé. Une cible orange profite elle aussi du couvert contre ton tir.`],
     ["Contourner ou sortir", `Change d’angle pour contourner le couvert adverse. Rester à couvert est gratuit, mais tu subis −${COVER_PENALTY} en précision. « Sortir du couvert » est gratuit. Tout déplacement annule la protection.`]
   ],
   tactical: [
-    ["Explorer la carte", "Zoome avec la molette, approche le pointeur des bords pour faire défiler la carte et appuie sur Début pour recentrer la vue. Surveille le nombre de tours avant la mort du client."],
+    ["Explorer la carte", "Zoome avec la molette, déplace la caméra avec ZQSD ou en approchant le pointeur des bords et appuie sur Début pour recentrer la vue. Surveille le nombre de tours avant la mort du client."],
     ["Déplacer un agent", "En exploration, clique sur un pion ou un nom, ou appuie sur 1, 2 ou 3. Appuie sur M puis clique sur une case bleue. Une fois tes déplacements terminés, clique sur « Fin du tour d’équipe »."],
     ["Avancer en groupe", "Hors combat, maintiens le bouton gauche et trace un rectangle autour des agents à déplacer. Relâche le bouton puis clique sur une case bleue pour avancer ensemble."],
     ["Tirer ou recharger", "Au tour de ton agent, appuie sur T puis clique sur une cible rose. Vérifie les tirs restants. « Tir à la tête » permet un seul tir. Recharger avec R consomme toute l’action. Termine avec « Fin du tour »."],
-    ["Utiliser le couvert", `Avec un seul agent sélectionné, clique sur « Se mettre à couvert » au-dessus d’un obstacle adjacent. Pour une action, tu gagnes +${COVER} en défense dans l’axe du couvert et subis −${COVER_PENALTY} en précision. Une cible orange est protégée contre ton tir.`],
+    ["Utiliser le couvert", `Sélectionne un seul agent à côté d’un obstacle et clique sur « Se mettre à couvert » au-dessus de l’obstacle. Pour une action, tu gagnes +${COVER} en défense dans l’axe du couvert et subis −${COVER_PENALTY} en précision. Une cible orange est protégée contre ton tir.`],
     ["Échapper à une grenade", "Si une zone rouge apparaît, lis le nom du lanceur dans l’alerte. Fais sortir les agents menacés de la zone avant le prochain tour de cet ennemi, même s’ils sont à couvert."],
-    ["Identifier les victimes", "Approche un agent à une case de la victime et clique sur « Identifier ». Cette vérification est gratuite. Elle révèle si tu as trouvé le client et si la victime est assurée."],
-    ["Décider des soins", `Pour les autres victimes, chaque décision coûte une action. Stabiliser une personne assurée est gratuit. Sans assurance, les soins coûtent ${victimFee} €$ et rapportent 1d6 d’humanité par agent. Refuser les soins fait perdre 1d6 par agent et coûte ${victimFee} €$ si la victime est assurée.`],
+    ["Identifier les victimes", "Approche Suture ou Patch à une case de la victime avec son action disponible et clique sur « Identifier ». Ce médecin doit immédiatement choisir de stabiliser ou non la victime. Elle révèle si tu as trouvé le client et si la victime est assurée."],
+    ["Décider des soins", `Chaque décision coûte une action. Stabiliser une personne assurée est gratuit. Sans assurance, les soins coûtent ${victimFee} €$ et rapportent 1d6 d’humanité par agent. Refuser les soins fait perdre 1d6 par agent et coûte ${victimFee} €$ si la victime est assurée.`],
     ["Stabiliser le client", "Place un médecin près du client identifié et clique sur « Stabiliser avec… ». Chaque tentative coûte une action. Une réussite arrête le compte à rebours et restaure une partie de l’intégrité du client."],
-    ["Prendre le client", `Avec un agent à proximité, dépense une action pour prendre le client. « Porter sans stabiliser » est définitif et coûte ${victimFee} €$ et 1d6 d’humanité par agent. Prévois le retour, car chaque case coûte au porteur deux points de déplacement.`],
+    ["Prendre le client", `Avec un agent à proximité, dépense une action pour prendre le client. Après un échec, un médecin doit réessayer ou refuser les soins avant le transport. Le refus est définitif et coûte ${victimFee} €$ et 1d6 d’humanité par agent. Prévois le retour, car chaque case coûte au porteur deux points de déplacement.`],
     ["Évacuer", "Place le porteur au contact de la Navi, même en diagonale, puis clique sur « Embarquer le client ». Si le client est stabilisé et tous les hostiles neutralisés, le porteur peut lancer « Extraction » depuis sa position."]
   ],
   care: [

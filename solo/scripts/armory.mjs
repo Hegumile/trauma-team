@@ -1,6 +1,6 @@
 import red from "../content/red.mjs";
 import cemk from "../content/cemk.mjs";
-import { CREW, humanityOf } from "./game.mjs";
+import { CREW, humanityOf, maxHumanity } from "./game.mjs";
 import { crewEquipment } from "./cpr.mjs";
 
 export const categories = { weapons:"Armes", cyberware:"Implants", gear:"Matériel", armor:"Protections", ammo:"Munitions",
@@ -125,6 +125,19 @@ export function loadout(run,id) {
   return {bonus,gun,body,head,ammo,capacity,mode,penalty,inventory,ids:items.map(x=>x.id)};
 }
 export const healingCost = 100;
+export const blockerCost = 100;
+export function buyBlockers(run,id,random=Math.random) {
+  const before = humanityOf(run,id);
+  if (run.phase !== "dispatch" || !CREW.some(unit=>unit.id===id) ||
+      !(before>0 && before<maxHumanity) || !Number.isFinite(run.credits) || run.credits<blockerCost)
+    throw Error("Achat de bêtahalopéridol impossible.");
+  const dice = Array.from({length:2},()=>1+Math.floor(random()*6));
+  const after = Math.min(maxHumanity,before+dice.reduce((sum,d)=>sum+d,0));
+  run.personnel ??= {};
+  (run.personnel[id] ??= {}).humanity = after;
+  run.credits -= blockerCost;
+  return {dice,gain:after-before};
+}
 export function healthOf(run,id) {
   const agent = run.personnel?.[id];
   const maxHp = agent?.maxHp ?? crewEquipment(id).maxHp;

@@ -1,4 +1,5 @@
 import { standardDV, weaponTable, shotCapacity } from "./rules.mjs";
+import { prepareDamage, addMarginDice } from "../../automation/scripts/margin.mjs";
 import { clientPortrait, crewPortrait } from "./game.mjs";
 
 export const ID = "trauma-team";
@@ -241,12 +242,13 @@ export async function buildAttack(source, victim, meters, aimed, silent = false,
     const options = { attackType, useWeaponDamage: false };
     Hooks.callAll("cprCombatAutomation.configureDamage", options);
     const roll = item.createRoll("damage", actor, { targetTokenUuid: victim.uuid, damageType: aimed ? "aimed" : "damage", ignoreForcedAutofire: options.useWeaponDamage });
-    Hooks.callAll("cprCombatAutomation.prepareDamage", {
+    prepareDamage({
       roll, attackType, margin: total - defense, dvMargin: total - dv - cover,
       skillRank: actor.getSkillLevel(item.system.weaponSkill), useWeaponDamage: options.useWeaponDamage
     });
     if (kit?.gun?.en==="Constitutional Arms Unity" && aimed) roll.formula="4d6";
     if (kit?.gun?.cost===3 && item.system.magazine.value<3) roll.formula=kit.gun.type==="smg"?"2d6":"4d6";
+    addMarginDice(roll, total - defense);
     await rollCPR(roll, silent);
     const extra = roll.rollCardExtraArgs;
     damage = {

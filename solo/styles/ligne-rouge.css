@@ -143,6 +143,8 @@ button.lr-launch {
 .lr-member-details progress { display: block; margin: 4px 0 8px; }
 .lr-member-status { margin-top: 4px; font-weight: 700; }
 .lr-ops { min-width: 0; display: grid; gap: 8px; padding: 12px; background: var(--panel); border: 1px solid var(--line); }
+.lr-ops, .lr-ops .lr-actions { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.lr-ops .lr-badge { white-space: normal; }
 .lr-ops .lr-heading h1 { font-size: clamp(17px,2.4vw,27px); }
 .lr-unit-list,.lr-actions { display: grid; gap: 5px; }
 .lr-unit-list .lr-row { flex-wrap: nowrap; gap: 4px; }
@@ -202,6 +204,15 @@ body:has(.lr-native) :is(.app.window-app.sheet,.application.sheet) { visibility:
   pointer-events: auto; margin-bottom: 3px; background: #164453; color: white;
 }
 .lr-cover strong { color: #90e9f2; }
+.lr-shell .lr-cover > button:first-child { width: calc(100% - 32px); margin-right: 32px; }
+.lr-shell .lr-cover .lr-cover-fold {
+  position: absolute; top: 5px; right: 5px; width: 28px; height: 28px;
+  padding: 0; margin: 0; font-size: 18px; line-height: 1;
+}
+.lr-native .lr-cover[data-collapsed="true"] { width: 30px; padding: 0; }
+.lr-native .lr-cover[data-collapsed="true"]::after { display: none; }
+.lr-cover[data-collapsed="true"] > :not(.lr-cover-fold) { display: none; }
+.lr-shell .lr-cover[data-collapsed="true"] .lr-cover-fold { position: static; display: block; }
 .lr-native .lr-page { position: relative; pointer-events: none; }
 .lr-native .lr-top,.lr-native .lr-notice { position: relative; z-index: 1; }
 .lr-confirm {
@@ -279,6 +290,7 @@ body:has(.lr-native) :is(.app.window-app.sheet,.application.sheet) { visibility:
   grid-row: 1 / 4;
   align-self: center;
 }
+.lr-team-info { display: grid; gap: var(--space); }
 .lr-contract select { flex: 1; min-width: 0; }
 .lr-shell .lr-contract > button { justify-self: stretch; }
 .lr-roster { align-self: start; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space); }
@@ -525,7 +537,7 @@ body:has(.lr-native.lr-edge-cursor) #board { cursor: none !important; }
 @container dispatch (max-width: 940px) {
   .lr-dispatch-grid { grid-template-columns: 40% minmax(0,1fr); grid-template-rows: auto auto auto; }
   .lr-dispatch-grid .lr-city-frame { grid-row: auto; }
-  .lr-dispatch-grid > h2, .lr-roster { grid-column: 1 / -1; }
+  .lr-dispatch-grid > .lr-team-info, .lr-roster { grid-column: 1 / -1; }
   .lr-shell .lr-city { width: min(100%, 38cqh); }
 }
 @container dispatch (max-width: 650px) {

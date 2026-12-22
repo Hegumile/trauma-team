@@ -1,7 +1,26 @@
 import test from "node:test";
+import { buyBlockers, blockerCost } from "../scripts/armory.mjs";
 import assert from "node:assert/strict";
 import { CREW, CONTRACTS, buildMission, report, resolveVictim, humanityOf } from "../scripts/game.mjs";
 import { canDeploy, changeKit, deploy, heal, healingCost, offers, stock } from "../scripts/armory.mjs";
+
+test("Bloquants individuels au dispatch", () => {
+  const run = {phase:"dispatch",credits:2*blockerCost};
+  assert.deepEqual(buyBlockers(run,"rook",()=>0),{dice:[1,1],gain:2});
+  assert.equal(humanityOf(run,"rook"),52);
+  assert.equal(humanityOf(run,"patch"),50);
+  assert.deepEqual(buyBlockers(run,"rook",()=>0.99),{dice:[6,6],gain:8});
+  assert.equal(humanityOf(run,"rook"),60);
+  assert.equal(run.credits,0);
+  assert.throws(()=>buyBlockers(run,"patch"));
+  run.credits=blockerCost;
+  assert.throws(()=>buyBlockers(run,"rook"));
+  run.personnel.rook.humanity=0;
+  assert.throws(()=>buyBlockers(run,"rook"));
+  run.phase="tactical";
+  assert.throws(()=>buyBlockers(run,"patch"));
+  assert.equal(run.credits,blockerCost);
+});
 
 test("Deux missions, démission, réserve et soins individuels", () => {
   const run = {phase:"dispatch",credits:10000,history:[],flags:{},sorties:0};

@@ -34,9 +34,11 @@ test("Priorité au couvert, sans exposer un allié", () => {
 test("Explosion au tour suivant malgré la mort du lanceur, sur la case initiale", async () => {
   const { t, enemy, agent } = mission();
   globalThis.foundry = { dice: { Roll: class { evaluate() { return { total: 20 }; } } } };
-  const hits = [];
+  const hits = [], effects = [];
   const app = Object.assign(Object.create(SoloGame.prototype), {
-    run: { tactical: t }, native: { clearShot: () => true,
+    run: { tactical: t }, audio: { explosion() { effects.push("son"); } },
+    native: { clearShot: () => true,
+      animateExplosion(t, pos, sound) { effects.push(pos); sound(); },
       blastDamage(source, target) { hits.push(target.id); return 0; } },
     nextMissionRound() { t.round++; return true; }
   });
@@ -44,6 +46,7 @@ test("Explosion au tour suivant malgré la mort du lanceur, sur la case initiale
   await app.advanceCombat(true);
   assert.equal(app.member, agent);
   assert.deepEqual(hits, []);
+  assert.deepEqual(effects, []);
   agent.pos = 11;
   enemy.hp = 0;
   t.team.push({id:"b", hp: 20, pos: 7});
@@ -51,4 +54,5 @@ test("Explosion au tour suivant malgré la mort du lanceur, sur la case initiale
   assert.equal(t.round, 2);
   assert.equal(t.grenade, undefined);
   assert.deepEqual(hits, ["b"]);
+  assert.deepEqual(effects, [8, "son"]);
 });

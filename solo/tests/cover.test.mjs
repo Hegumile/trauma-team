@@ -92,22 +92,37 @@ test("Le bouton propose le couvert, affiche le guide une fois et permet la sorti
   globalThis.localStorage = { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value) };
   globalThis.game = { user: { id: "test" } };
   globalThis.window = { innerWidth: 1200, innerHeight: 800 };
-  globalThis.requestAnimationFrame = () => {};
+  let frame;
+  globalThis.requestAnimationFrame = callback => { frame = callback; };
   globalThis.document = { createElement: tag => ({
-    tag, children: [], isConnected: true, offsetHeight: 74, style: { setProperty() {} },
+    tag, children: [], isConnected: true, offsetWidth: 198, offsetHeight: 74, style: { setProperty() {} },
     append(...nodes) { this.children.push(...nodes); },
     addEventListener(name, callback) { this[name] = callback; },
     setAttribute() {}, querySelector() {}, replaceChildren() {}, showModal() { guides++; }
   }) };
   const app = Object.assign(Object.create(SoloGame.prototype), {
     run: { tactical: t }, root: document.createElement("section"), transaction: fn => fn(),
-    native: { coverAnchor(pos) { assert.equal(pos, 7); return { x: 400, y: 300 }; } }
+    native: { coverAnchor(pos, encounter, collapsed) { assert.equal(pos, 7); return { x: 400, y: collapsed ? 328 : 300 }; } }
   });
   app.renderCover(agent);
   const control = app.root.children[0];
   assert.equal(control.style.top, "216px");
   assert.equal(control.children[0].children[0], "Se mettre à couvert");
   assert.match(control.children[1].children[1].children[0], /[+]4 défense · −2 précision/);
+  const fold = control.children[2];
+  fold.click();
+  assert.equal(app.coverCollapsed, true);
+  control.offsetWidth = control.offsetHeight = 30;
+  frame();
+  assert.equal(control.style.left, "385px");
+  assert.equal(control.style.top, "313px");
+  assert.ok(agent.action && !agent.inCover);
+  fold.click();
+  assert.equal(app.coverCollapsed, false);
+  control.offsetWidth = 198;
+  control.offsetHeight = 74;
+  frame();
+  assert.equal(control.style.top, "216px");
   control.children[0].click();
   assert.ok(agent.inCover && !agent.action);
   agent.action = true;

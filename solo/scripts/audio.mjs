@@ -86,6 +86,31 @@ export class SoloAudio {
     source.start(time); source.stop(time + duration);
   }
 
+  explosion() {
+    const ctx = this.context;
+    if (this.muted || ctx?.state !== "running") return;
+    const t = ctx.currentTime;
+    this.texture(t, 0.095, 2850, 0.52);
+    this.texture(t + 0.009, 0.19, 810, 0.65);
+    this.tone(t, 0.48, 132, 34, 0.33, "sine");
+    // A continuous noise tail loses its high frequencies as the blast recedes.
+    const rumble = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
+    rumble.buffer = this.noise;
+    rumble.loop = true;
+    rumble.playbackRate.value = 0.47;
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(1700, t);
+    filter.frequency.exponentialRampToValueAtTime(120, t + 0.72);
+    gain.gain.setValueAtTime(0.78, t);
+    gain.gain.exponentialRampToValueAtTime(0.002, t + 1.35);
+    rumble.connect(filter).connect(gain).connect(ctx.destination);
+    rumble.start(t);
+    rumble.stop(t + 1.35);
+    for (const delay of [0.085, 0.17, 0.29, 0.43]) {
+      this.texture(t + delay, 0.16, 480 + 1600 * delay, 0.21 * Math.exp(-5 * delay));
+    }
+  }
+
   effect(key) {
     if (this.muted) return;
     const fallback = () => {

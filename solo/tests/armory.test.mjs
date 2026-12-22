@@ -104,8 +104,8 @@ test("Power, tir visé Unity, Smart et dépenses par attaque",async t=>{
   t.after(()=>{globalThis.Hooks=previous;});
   globalThis.Hooks={callAll(){}};
   for (const [en,id,aimed,remaining,bonus,dice] of [
-    ["Constitutional Arms Unity","suture",true,11,10,"4d6"],
-    ["Arasaka HJKE-11 Yukimura","echo",false,27,5,"3d6"]
+    ["Constitutional Arms Unity","suture",true,11,10,"5d6"],
+    ["Arasaka HJKE-11 Yukimura","echo",false,27,5,"4d6"]
   ]) {
     const run=start();
     if(find(en)) buy(run,id,en);

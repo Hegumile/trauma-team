@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildMission, CONTRACTS, flood, units, identifyVictim, resolveVictim, scout } from "../scripts/game.mjs";
+import { buildMission, CONTRACTS, CREW, flood, units, identifyVictim, resolveVictim, scout } from "../scripts/game.mjs";
 
 test("Victim pools are reachable, distinct and concealed even in sight", () => {
   const counts = new Set();
@@ -17,7 +17,8 @@ test("Victim pools are reachable, distinct and concealed even in sight", () => {
     assert.equal(clients.length, 1);
     assert.ok(clients[0].insured);
     assert.equal(clients[0].pos, t.client);
-    const agent = t.team[0];
+    const agent = t.team[1];
+    agent.action = true;
     agent.pos = t.client;
     scout(t);
     assert.equal(t.found, false);
@@ -34,7 +35,7 @@ for (const [insured, stabilize, credits, humanity] of [
   const t = buildMission(CONTRACTS[0], 42, 0);
   const v = t.victims.find(v => v.id !== "client");
   v.insured = insured;
-  const agent = t.team[0];
+  const agent = t.team[1];
   agent.action = true;
   identifyVictim(t, agent, v.id);
   assert.equal(v.identified, false);
@@ -47,8 +48,8 @@ for (const [insured, stabilize, credits, humanity] of [
   resolveVictim(run, agent, v.id, stabilize);
   assert.equal(agent.action, false);
   const saved = JSON.parse(JSON.stringify(run));
-  saved.tactical.team[0].action = true;
-  resolveVictim(saved, saved.tactical.team[0], v.id, !stabilize);
+  saved.tactical.team[1].action = true;
+  resolveVictim(saved, saved.tactical.team[1], v.id, !stabilize);
   assert.equal(saved.credits, credits);
   for (const {id} of t.team) {
     const delta = (saved.personnel?.[id]?.humanity ?? 50) - 50;
@@ -62,12 +63,51 @@ for (const [insured, stabilize, credits, humanity] of [
 globalThis.Hooks = { once() {} };
 const { SoloGame } = await import("../scripts/main.mjs");
 
+test("Seul le médecin disponible qui identifie peut décider, même après rechargement", () => {
+  const t = buildMission(CONTRACTS[0], 42, 0, [CREW[0], CREW[1], CREW[3]]);
+  const [rook, suture, patch] = t.team;
+  for (const unit of t.team) Object.assign(unit, {pos:t.client, action:true});
+  identifyVictim(t, rook, "client");
+  assert.equal(t.found, false);
+  suture.action = false;
+  identifyVictim(t, suture, "client");
+  assert.equal(t.found, false);
+  suture.action = true;
+  identifyVictim(t, suture, "client");
+  const run = structuredClone({tactical:t, credits:200});
+  const app = Object.assign(Object.create(SoloGame.prototype), {
+    run, selected:rook.id, transaction:() => assert.fail("Action pendant le triage")
+  });
+  assert.equal(app.member.id, suture.id);
+  app.selectUnit(rook);
+  app.moveTo(t.exit);
+  app.reload();
+  app.fire({});
+  app.lift();
+  app.endMissionTurn();
+  app.beginCare();
+  const other = run.tactical.victims.find(v => v.id !== "client");
+  other.pos = t.client;
+  identifyVictim(run.tactical, app.member, other.id);
+  assert.equal(other.identified, false);
+  for (const unit of run.tactical.team.filter(u => u !== app.member)) {
+    resolveVictim(run, unit, "client", false);
+    assert.equal(unit.action, true);
+    assert.equal(run.credits, 200);
+  }
+  resolveVictim(run, app.member, "client", false);
+  assert.equal(run.tactical.pendingTriage, undefined);
+  assert.equal(run.credits, 100);
+  identifyVictim(run.tactical, run.tactical.team.find(u => u.id === patch.id), other.id);
+  assert.equal(other.identified, true);
+});
+
 for (const success of [true, false]) test("Client transport after medical roll: " + success, async () => {
   const t = buildMission(CONTRACTS[0], 42, 0);
-  const agent = t.team[0];
-  Object.assign(agent, { pos:t.client, medic:true, action:true });
+  const agent = t.team[1];
+  Object.assign(agent, { pos:t.client, action:true });
   const app = Object.assign(Object.create(SoloGame.prototype), {
-    run:{ tactical:t, credits:200 },
+    run:{ tactical:t, credits:200 }, selected:agent.id,
     transaction: change => change(),
     native:{ stabilize:async () => ({ success }) }
   });
@@ -77,9 +117,19 @@ for (const success of [true, false]) test("Client transport after medical roll: 
   await app.stabilize();
   assert.equal(app.run.credits, 200);
   assert.equal(agent.action, false);
-  agent.action = true;
+  assert.equal(t.pendingTriage, undefined);
+  const carrier = t.team[0];
+  Object.assign(carrier, { pos:t.client, action:true });
+  app.selected = carrier.id;
+  if (!success) {
+    await app.lift();
+    assert.equal(t.carrier, null);
+    agent.action = true;
+    resolveVictim(app.run, agent, "client", false);
+    assert.equal(agent.action, false);
+  }
   await app.lift();
-  assert.equal(t.carrier, agent.id);
+  assert.equal(t.carrier, carrier.id);
   assert.equal(app.run.credits, success ? 200 : 100);
   const value = app.run.personnel?.[agent.id]?.humanity ?? 50;
   assert.ok(success ? value === 50 : value >= 44 && value <= 49);

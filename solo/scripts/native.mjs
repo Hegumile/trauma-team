@@ -1,7 +1,7 @@
 import { resizeNavi, CREW, mapWidth, mapHeight, point, indexOf, units, visibleCells, blocks, facingBetween, clientPortrait } from "./game.mjs";
 import { applyKit, ID, HP, roster, weaponOf, alignWeaponTable, readSheet, reloadWeapon, buildAttack, applyDamage, stabilizeClient } from "./cpr.mjs";
 
-import { tracer, wound, stain } from "./effects.mjs";
+import { tracer, grenadeFlight, grenadeExplosion, showAttackResult, wound, stain } from "./effects.mjs";
 import { inBlast, canShoot, scout, coverBonus, isObstacle, COVER_PENALTY } from "./game.mjs";
 import { firingPosition, shotsAvailable } from "./rules.mjs";
 
@@ -118,7 +118,15 @@ function formation(t, unit) {
   return { x: 0.5, y: 0.5 };
 }
 
-const VICTIM_ICON = "systems/trauma-team/solo/assets/victim.svg";
+const VICTIM_ICON = "systems/trauma-team/solo/assets/victim.png";
+
+function isGenericVictim(unit, tactical) {
+  return unit?.number != null && !(unit.id === "client" && tactical.found);
+}
+
+function tokenNameMode(unit, tactical) {
+  return unit.enemy || isGenericVictim(unit, tactical) ? CONST.TOKEN_DISPLAY_MODES.NONE : CONST.TOKEN_DISPLAY_MODES.ALWAYS;
+}
 
 function anchors(t, unit, rotation) {
   const slot = formation(t, unit);
@@ -179,7 +187,7 @@ export class NativeScene {
       for (const token of current.tokens) {
         const unit = members.find(member => member.id === token.getFlag(ID, "unit"));
         if (!unit) continue;
-        const displayName = unit.enemy ? CONST.TOKEN_DISPLAY_MODES.NONE : CONST.TOKEN_DISPLAY_MODES.ALWAYS;
+        const displayName = tokenNameMode(unit, tactical);
         if (token.displayName !== displayName) labels.push({ _id: token.id, displayName });
       }
       if (labels.length) await current.updateEmbeddedDocuments("Token", labels);
@@ -188,6 +196,7 @@ export class NativeScene {
     const actors = await roster(tactical, contract);
     const tokens = members.map(unit => {
       const client = clients.includes(unit);
+      const generic = isGenericVictim(unit, tactical);
       const actor = actors.get(client ? "client-" + contract.id : unit.id);
       if (unit === tactical.navi) return {
         name: actor.name, actorId: actor.id, actorLink: false, disposition: 1,
@@ -197,13 +206,13 @@ export class NativeScene {
       };
       const { x, y } = point(unit.pos,tactical);
       return {
-        name: unit.number ? "Victime " + unit.number : actor.name, actorId: actor.id, actorLink: false, x: x * GRID, y: y * GRID,
+        name: generic ? "Victime " + unit.number : actor.name, actorId: actor.id, actorLink: false, x: x * GRID, y: y * GRID,
         rotation: unit.rotation ?? 0, lockRotation: false,
-        texture: { src: unit.number ? VICTIM_ICON : client ? clientPortrait(contract) : topTexture(actor.img, unit.id), scaleX: SCALE, scaleY: SCALE }, bar1: { attribute: "derivedStats.hp" },
+        texture: { src: generic ? VICTIM_ICON : client ? clientPortrait(contract) : topTexture(actor.img, unit.id), scaleX: SCALE, scaleY: SCALE }, bar1: { attribute: "derivedStats.hp" },
         disposition: unit.enemy ? -1 : client ? 0 : 1,
         flags: { [ID]: { unit: unit.id } },
-        displayBars: client ? CONST.TOKEN_DISPLAY_MODES.NONE : CONST.TOKEN_DISPLAY_MODES.HOVER,
-        displayName: unit.enemy ? CONST.TOKEN_DISPLAY_MODES.NONE : CONST.TOKEN_DISPLAY_MODES.ALWAYS,
+        displayBars: CONST.TOKEN_DISPLAY_MODES.NONE,
+        displayName: tokenNameMode(unit, tactical),
         hidden: Boolean(unit.enemy || client)
       };
     });
@@ -298,6 +307,24 @@ export class NativeScene {
     tactical.sheetModel = 1;
   }
 
+  async pushObstacle(t, from, to) {
+    const scene = this.scene;
+    const start = point(from, t), end = point(to, t);
+    const tile = scene.tiles.find(item => item.getFlag(ID, "terrain") && item.sort === 1
+      && item.x === start.x * GRID && item.y === start.y * GRID);
+    if (!tile) throw new Error("Obstacle introuvable sur la scène.");
+    // Keep unchanged walls and any manually added walls intact.
+    const wanted = new Map(mapWalls(t).map(wall => [wall.c.join(","), wall]));
+    const remove = [];
+    for (const wall of scene.walls) {
+      if (!wall.getFlag(ID, "terrain")) continue;
+      if (!wanted.delete(wall.c.join(","))) remove.push(wall.id);
+    }
+    if (remove.length) await scene.deleteEmbeddedDocuments("Wall", remove);
+    if (wanted.size) await scene.createEmbeddedDocuments("Wall", [...wanted.values()]);
+    await tile.update({ x: end.x * GRID, y: end.y * GRID });
+  }
+
   async sync(run, contract) {
     const t = run.tactical;
     this.scene = await this.prepare(run, contract);
@@ -321,7 +348,17 @@ export class NativeScene {
       const victim = t.victims?.find(v => v.id === id);
       const pos = unit?.pos ?? (id === "client" ? carrier?.pos ?? t.client : victim?.pos ?? t.client);
       const { x, y } = point(pos,t);
-      const generic = victim && !(id === "client" && t.found);
+      // Walking already ran through move(). Reconcile the saved square directly
+      // after a vault or when reopening a scene with a token stuck against cover.
+      if (unit && !unit.enemy && (token.x !== x * GRID || token.y !== y * GRID)) {
+        const arrived = await token.move([{ x: x * GRID, y: y * GRID, action: "displace" }],
+          { animate: false, autoRotate: false, showRuler: false });
+        if (!arrived || token.x !== x * GRID || token.y !== y * GRID) {
+          throw new Error("Impossible de replacer " + unit.name + " sur sa case.");
+        }
+      }
+      const generic = isGenericVictim(victim, t);
+      const displayName = victim ? tokenNameMode(victim, t) : token.displayName;
       const name = !victim ? token.name : id === "client" && t.found ? contract.client :
         "Victime " + victim.number + (victim.stabilized === null ? "" : victim.stabilized ? " · Stabilisée" : " · Sans soins");
       const hidden = unit ? unit.hp <= 0 || (unit.enemy && !visible.has(unit.pos)) :
@@ -330,10 +367,10 @@ export class NativeScene {
       const anchor = anchors(t, unit, rotation);
       const src = generic ? VICTIM_ICON : id === "client" ? clientPortrait(contract)
         : unit && !unit.enemy ? topTexture(token.texture.src, id) : token.texture.src;
-      if (token.name !== name || token.x !== x * GRID || token.y !== y * GRID || token.hidden !== hidden ||
+      if (token.name !== name || token.displayName !== displayName || token.x !== x * GRID || token.y !== y * GRID || token.hidden !== hidden ||
           Math.abs(token.texture.anchorX - anchor.x) > 0.0001 || Math.abs(token.texture.anchorY - anchor.y) > 0.0001 ||
           token.rotation !== rotation || token.texture.src !== src) {
-        update.push({ _id: token.id, name, x: x * GRID, y: y * GRID, hidden, rotation,
+        update.push({ _id: token.id, name, displayName, x: x * GRID, y: y * GRID, hidden, rotation,
           "texture.anchorX": anchor.x, "texture.anchorY": anchor.y, "texture.src": src });
       }
     }
@@ -440,7 +477,7 @@ export class NativeScene {
     if (this.camera?.manual) this.fit(t, { immediate: true, force: true });
   }
 
-  async frameAction(t, from, to, action) {
+  async frameAction(t, from, to, action, padding = 3) {
     const view = this.camera;
     if (!view || !canvas.ready || view.scene !== canvas.scene?.id ||
         window.matchMedia("(prefers-reduced-motion: reduce)").matches) return action();
@@ -448,8 +485,8 @@ export class NativeScene {
     const a = center(from, t), b = center(to, t);
     const panel = panelWidth();
     const scale = Math.max(canvas.dimensions.scale.min, Math.min(1.85,
-      (window.innerWidth - panel) / (Math.abs(a.x - b.x) + 3 * GRID),
-      (window.innerHeight - 80) / (Math.abs(a.y - b.y) + 3 * GRID)));
+      (window.innerWidth - panel) / (Math.abs(a.x - b.x) + padding * GRID),
+      (window.innerHeight - 80) / (Math.abs(a.y - b.y) + padding * GRID)));
     const current = () => this.camera === view && canvas.ready && canvas.scene?.id === view.scene;
     this.stopScroll();
     view.moving = true;
@@ -492,17 +529,37 @@ export class NativeScene {
     return true;
   }
 
+  cameraKeys = new Set();
+
+  cameraKey(key, down) {
+    const keys = this.cameraKeys;
+    if (down) keys.add(key);
+    else if (!keys.delete(key)) return;
+    this.scrollDirection(Number(keys.has("d")) - Number(keys.has("q")),
+      Number(keys.has("s")) - Number(keys.has("z")));
+  }
+
   stopScroll() {
+    this.cameraKeys.clear();
+    this.cancelScrollFrame();
+  }
+
+  cancelScrollFrame() {
     if (this.scrollFrame != null) cancelAnimationFrame(this.scrollFrame);
     this.scrollFrame = null;
   }
 
   scrollAt(clientX, clientY) {
+    if (this.cameraKeys.size) return;
     const edgeWidth = 72;
     const edge = (pos, size) => Math.max(0, 1 - (size - pos) / edgeWidth) - Math.max(0, 1 - pos / edgeWidth);
     const dx = edge(clientX, window.innerWidth);
     const dy = edge(clientY - 62, window.innerHeight - 62);
-    if (!dx && !dy) return this.stopScroll();
+    this.scrollDirection(dx, dy);
+  }
+
+  scrollDirection(dx, dy) {
+    if (!dx && !dy) return this.cancelScrollFrame();
     const speed = 600 / Math.max(1, Math.hypot(dx, dy));
     this.velocity = { x: dx * speed, y: dy * speed };
     if (this.scrollFrame != null) return;
@@ -530,9 +587,9 @@ export class NativeScene {
     });
   }
 
-  coverAnchor(pos, t) {
+  coverAnchor(pos, t, collapsed) {
     const p = center(pos, t);
-    return canvas.stage.toGlobal({ x: p.x, y: p.y - GRID / 2 });
+    return canvas.stage.toGlobal({ x: p.x, y: collapsed ? p.y : p.y - GRID / 2 });
   }
 
   cellAt(clientX, clientY) {
@@ -548,7 +605,7 @@ export class NativeScene {
     return !this.token(attacker.id)?.object?.checkCollision(center(target.pos,this.tactical), { origin: center(attacker.pos,this.tactical), type: "sight" });
   }
 
-  mark(t, party, movement, targets, visible = visibleCells(t)) {
+  mark(t, party, movement, targets, visible = visibleCells(t), obstacles = []) {
     this.recommendedCell = undefined;
     this.positionTip?.remove();
     if (!this.scene || canvas.scene?.id !== this.scene.id || !canvas.ready) return;
@@ -570,6 +627,7 @@ export class NativeScene {
     for (const pos of t.stains ?? []) if (visible.has(pos)) stain(graphic, center(pos,t));
     for (const pos of movement) fill(pos, 0x67d9f0, 0.09, 1);
     drawWalls(graphic, t, seen, visible);
+    for (const pos of obstacles) fill(pos, 0xffd344, 0.4, 3);
     if (t.grenade) {
       for (const pos of t.cells.keys()) {
         if (inBlast(t, t.grenade.pos, pos)) fill(pos, 0xff2415, 0.42, 2);
@@ -759,6 +817,18 @@ export class NativeScene {
     return stabilizeClient(this.token(medic.id).actor, this.token("client").actor, medic.kit?.bonus.care);
   }
 
+  animateGrenade(t, from, to) {
+    if (!visibleCells(t).has(from)) return;
+    return this.frameAction(t, from, to, () => grenadeFlight(center(from, t), center(to, t)));
+  }
+
+  animateExplosion(t, pos, sound) {
+    return this.frameAction(t, pos, pos, () => {
+      sound();
+      return grenadeExplosion(center(pos, t));
+    }, 5);
+  }
+
   async blastDamage(source, target, total) {
     const victim = this.token(target.id);
     const before = target.hp;
@@ -777,18 +847,23 @@ export class NativeScene {
     return this.frameAction(t, attacker.pos, target.pos, fire);
   }
 
+  async faceUnit(t, unit, rotation, position = {}) {
+    const token = this.token(unit.id);
+    const anchor = anchors(t, unit, rotation);
+    const changedFacing = token.rotation !== rotation;
+    await token.update({ ...position, rotation,
+      "texture.anchorX": anchor.x, "texture.anchorY": anchor.y }, { animate: false });
+    if (changedFacing) await paintFacing();
+    unit.rotation = rotation;
+  }
+
   async performStrike(t, attacker, target, aimed) {
     const source = this.token(attacker.id), victim = this.token(target.id);
     const turret = attacker === t.navi;
     if (!turret) {
       const { x, y } = point(attacker.pos,t);
       const rotation = facingBetween(attacker.pos,target.pos,t);
-      const anchor = anchors(t, attacker, rotation);
-      const changedFacing = source.rotation !== rotation;
-      await source.update({ x: x * GRID, y: y * GRID, rotation,
-        "texture.anchorX": anchor.x, "texture.anchorY": anchor.y }, { animate: false });
-      if (changedFacing) await paintFacing();
-      attacker.rotation = rotation;
+      await this.faceUnit(t, attacker, rotation, { x: x * GRID, y: y * GRID });
     }
     if (turret) {
       attacker.rotation = facingBetween(attacker.pos,target.pos,t);
@@ -807,6 +882,7 @@ export class NativeScene {
     readSheet(attacker, source.actor);
     readSheet(target, victim.actor);
     const hpLoss = Math.max(0, before - target.hp);
+    if (shown && result.damage && canvas.scene?.id === this.scene.id) showAttackResult(spriteCenter(target,victim,t), hpLoss);
     if (shown && hpLoss > 0) wound(center(target.pos,t));
     return { ...result, hpLoss };
   }

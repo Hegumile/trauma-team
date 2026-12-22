@@ -90,3 +90,26 @@ test("Le défilement en diagonale s'arrête dès le retour au groupe", () => {
   native.scrollAt(400, 400);
   assert.equal(next, null);
 });
+
+test("ZQSD : diagonales, touches opposées et arrêt", () => {
+  const native = mission();
+  let next;
+  globalThis.requestAnimationFrame = fn => { next = fn; return 1; };
+  globalThis.cancelAnimationFrame = () => { next = null; };
+  native.cameraKey("z", true);
+  native.cameraKey("q", true);
+  native.scrollAt(700, 400);
+  assert.ok(native.velocity.x < 0 && native.velocity.y < 0);
+  assert.ok(Math.abs(Math.hypot(native.velocity.x, native.velocity.y) - 600) < 0.001);
+  native.cameraKey("d", true);
+  assert.deepEqual(native.velocity, { x: 0, y: -600 });
+  native.cameraKey("s", true);
+  assert.equal(next, null);
+  native.cameraKey("q", false);
+  assert.deepEqual(native.velocity, { x: 600, y: 0 });
+  native.cameraKey("z", false);
+  native.cameraKey("d", false);
+  assert.deepEqual(native.velocity, { x: 0, y: 600 });
+  native.cameraKey("s", false);
+  assert.equal(next, null);
+});
