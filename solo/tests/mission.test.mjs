@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { advanceMissionRound, buildMission, CONTRACTS, careDefaults, careImpulse, resizeNavi, roundsRemaining } from "../scripts/game.mjs";
+import { advanceMissionRound, canAbandon, canExtract, canRetreat, buildMission, CONTRACTS, careDefaults, careImpulse, resizeNavi, roundsRemaining } from "../scripts/game.mjs";
 import { naviBounds } from "../scripts/native.mjs";
 import { SoloAudio } from "../scripts/audio.mjs";
 
@@ -81,15 +81,18 @@ test("Ancienne sauvegarde, dimensions et cadence",()=>{
   assert.equal(old.lastRound,1);
 });
 
-test("Un autre lancement récupère les paramètres de vol",()=>{
+test("La préparation valide une seule dotation et passe à la carte",async()=>{
   const app=session();
-  app.flight();
-  app.flightSettings.speed=240;
-  app.flightSettings.collisions=false;
-  app.saveFlight(app.flightSettings);
-  const next=session();
-  next.flight();
-  assert.deepEqual(next.flightSettings,app.flightSettings);
+  Object.assign(app.run,{phase:"flight", flight:{choice:"time"},seed:9,crew:["echo","suture","rook"]});
+  app.transaction=async change=>change();
+  await app.finishPrep();
+  assert.equal(app.run.phase,"tactical");
+  assert.equal(app.selected,"echo");
+  assert.equal(app.run.tactical.roundLimit,buildMission(CONTRACTS[0],9,0).roundLimit+2);
+  assert.equal(app.run.tactical.freeCare,false);
+  const mission=app.run.tactical;
+  await app.finishPrep();
+  assert.equal(app.run.tactical,mission);
 });
 
 test("La barre de soin rebondit aux deux bords sauf en mode passage unique",()=>{
@@ -208,4 +211,55 @@ test("Les extraits médicaux restent dans le fichier et la décharge coupe la ch
   audio.medicalDevice("fibrillation",true);
   assert.equal(audio.priming.stopped,true);
   assert.deepEqual(started,[clips.charge,clips.shock]);
+});
+
+test("Repli après la perte du médecin uniquement avec un survivant près de la Navi",()=>{
+  const medic={id:"patch",hp:5,pos:5}, agent={id:"a",hp:5,pos:9};
+  const t={width:5,height:3,navi:{footprint:[6,7]},team:[medic,agent],integrity:70};
+  assert.equal(canRetreat(t),false);
+  medic.hp=0;
+  assert.equal(canRetreat(t),false);
+  agent.pos=13;
+  assert.equal(canRetreat(t),true);
+  t.carrier=agent.id;
+  assert.equal(canExtract(t),true);
+  agent.hp=0;
+  assert.equal(canRetreat(t),false);
+});
+
+test("La mort du client laisse les survivants jouer et rejoindre la Navi",async()=>{
+  const app=session(), t=app.run.tactical=buildMission(CONTRACTS[0],9,0);
+  const agent=t.team[0];
+  agent.pos=t.exit;
+  agent.action=false;
+  t.carrier=agent.id;
+  t.round=t.roundLimit;
+  const health=[];
+  app.native={syncClientHealth:value=>health.push(value)};
+  app.fireTurret=async()=>{};
+  await app.nextMissionRound();
+  assert.equal(agent.action,true);
+  assert.equal(canExtract(t),false);
+  assert.equal(canRetreat(t),true);
+  assert.equal(roundsRemaining(t),null);
+  await app.nextMissionRound();
+  assert.deepEqual(health,[0]);
+  assert.equal(app.encounter,t);
+});
+
+test("Abandon de mission uniquement près de la Navi et sans repli déjà actif",()=>{
+  const medic={id:"patch",hp:5,pos:5}, agent={id:"a",hp:5,pos:9};
+  const t={width:5,height:3,navi:{footprint:[6,7]},team:[medic,agent],integrity:70};
+  assert.equal(canAbandon(t),true);
+  medic.pos=9;
+  assert.equal(canAbandon(t),false);
+  agent.pos=13;
+  assert.equal(canAbandon(t),true);
+  medic.hp=0;
+  assert.equal(canAbandon(t),false);
+  assert.equal(canRetreat(t),true);
+  medic.hp=5;
+  t.integrity=0;
+  assert.equal(canAbandon(t),false);
+  assert.equal(canRetreat(t),true);
 });

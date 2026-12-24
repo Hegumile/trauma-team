@@ -31,6 +31,7 @@
   "CPR.actorSheets.fightWeaponStats.toAttack": "pour attaquer",
   "CPR.actorSheets.fightTab.ammoAutofireOverrideTooltip": "La munition affecte le maximum de tir automatique de base de l'arme.",
   "CPR.actorSheets.fightTab.ammoDamageOverrideTooltip": "La munition affecte la base maximum de dégâts de l'arme.",
+  "CPR.actorSheets.fightTab.reserveAmmoTooltip": "Balles restantes / chargeurs restants",
   "CPR.actorSheets.fireModes.aim": "Viser",
   "CPR.actorSheets.fireModes.autoFire": "Auto",
   "CPR.actorSheets.fireModes.handsRequiredShort": "Mains",

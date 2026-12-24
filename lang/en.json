@@ -31,6 +31,7 @@
   "CPR.actorSheets.fightWeaponStats.toAttack": "to Attack",
   "CPR.actorSheets.fightTab.ammoAutofireOverrideTooltip": "The ammo is affecting the weapon's base autofire maximum.",
   "CPR.actorSheets.fightTab.ammoDamageOverrideTooltip": "The ammo is affecting the weapon's base damage.",
+  "CPR.actorSheets.fightTab.reserveAmmoTooltip": "Remaining bullets / remaining magazines",
   "CPR.actorSheets.fireModes.aim": "Aim",
   "CPR.actorSheets.fireModes.autoFire": "Auto",
   "CPR.actorSheets.fireModes.handsRequiredShort": "Hands",

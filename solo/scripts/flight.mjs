@@ -58,6 +58,7 @@ export class FlightGame {
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       if (this.paused || !movement.has(key) || event.target.closest("button,input,textarea,select") || !this.canvas?.isConnected) return;
       this.pointer = null;
+      this.onFirstMove?.();
       this.keys.add(key);
       event.preventDefault();
       event.stopPropagation();
@@ -88,6 +89,7 @@ export class FlightGame {
       canvas.focus();
       canvas.setPointerCapture(event.pointerId);
       this.pointerId=event.pointerId;
+      this.onFirstMove?.();
       this.keys.clear();
       aim(event);
     });
@@ -107,7 +109,7 @@ export class FlightGame {
     const dt=Math.min(0.04,(now-(this.last??now))/1000);
     this.last=now;
     if(this.canvas?.isConnected && !this.paused && !document.hidden && this.trafficAtlas.complete && this.civilian.complete) {
-      this.step(dt);
+      if (!this.onFirstMove) this.step(dt);
       this.draw();
       if(this.hull<=0 || this.time>=this.delay) {
         this.close();

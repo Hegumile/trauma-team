@@ -24,6 +24,7 @@ test("Victim pools are reachable, distinct and concealed even in sight", () => {
     assert.equal(t.found, false);
     identifyVictim(t, agent, "client");
     assert.equal(t.found, true);
+    assert.match(t.log[0], /Client identifié/);
   }
   assert.ok(counts.size > 1);
 });
@@ -45,6 +46,7 @@ for (const [insured, stabilize, credits, humanity] of [
   assert.equal(v.stabilized, null);
   identifyVictim(t, agent, v.id);
   assert.equal(t.found, false);
+  assert.match(t.log[0], /Pas le client/);
   resolveVictim(run, agent, v.id, stabilize);
   assert.equal(agent.action, false);
   const saved = JSON.parse(JSON.stringify(run));
@@ -133,4 +135,48 @@ for (const success of [true, false]) test("Client transport after medical roll: 
   assert.equal(app.run.credits, success ? 200 : 100);
   const value = app.run.personnel?.[agent.id]?.humanity ?? 50;
   assert.ok(success ? value === 50 : value >= 44 && value <= 49);
+});
+
+test("Drop client and hand off client between agents", async () => {
+  const t = buildMission(CONTRACTS[0], 42, 0);
+  const first = t.team[0];
+  const second = t.team[1];
+  Object.assign(first, { pos: t.client, action: true });
+  Object.assign(second, { pos: t.client, action: true });
+  identifyVictim(t, second, "client");
+  const client = t.victims.find(v => v.id === "client");
+  const app = Object.assign(Object.create(SoloGame.prototype), {
+    run: { tactical: t, credits: 200 }, selected: first.id,
+    transaction: change => change()
+  });
+  resolveVictim(app.run, second, "client", false);
+
+  await app.lift();
+  assert.equal(t.carrier, first.id);
+
+  // Move carrier to a new position before handing off
+  first.pos = t.exit;
+  second.pos = t.exit;
+  second.action = true;
+  app.selected = second.id;
+  await app.lift();
+  assert.equal(t.carrier, second.id);
+  assert.equal(second.action, false);
+  assert.match(t.log[0], new RegExp(first.name));
+
+  // Cannot take client if out of range
+  first.pos = t.client;
+  if (first.pos !== second.pos) {
+    first.action = true;
+    app.selected = first.id;
+    await app.lift();
+    assert.equal(t.carrier, second.id);
+  }
+
+  // Carrier can drop the client at their current position
+  app.selected = second.id;
+  await app.drop();
+  assert.equal(t.carrier, null);
+  assert.equal(t.client, second.pos);
+  assert.equal(client.pos, second.pos);
 });

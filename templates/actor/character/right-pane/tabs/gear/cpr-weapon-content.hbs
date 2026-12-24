@@ -26,6 +26,8 @@
     {{#if item.system.isRanged }}
       {{#if item.system.hasAmmoLoaded }}
         {{item.system.magazine.value}}/{{cprApplyUpgrade item item.system.magazine.max "magazine"}}
+        <span class="weapon-ammo-reserve"
+              data-tooltip="{{localize "CPR.actorSheets.fightTab.reserveAmmoTooltip"}}">({{cprReserveAmmoDisplay item}})</span>
       {{/if}}
     {{/if}}
   </div>

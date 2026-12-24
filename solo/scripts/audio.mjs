@@ -1,5 +1,9 @@
+import { Cabin } from "./cabin.mjs";
 import { clips, medicalClips, medicalSound, sampleRate } from "./medical-audio.mjs";
 const ID = "trauma-team";
+const stoneWalk = "modules/multilevel-tokens/sfx/sfx_mlt_walk_stone_1.ogg";
+// Start, duration and relative level of individual contacts in the walking take.
+const steps = [[0.08, 0.41, 0.36], [0.935, 0.34, 0.38], [1.615, 0.42, 0.29], [2.335, 0.28, 0.65]];
 const shotPath = "systems/trauma-team/solo/assets/long-gun-shot-fx.wav";
 const shotOnset = 0.036;
 // Playback rate, tail (seconds), crack frequency and low-end punch.
@@ -28,10 +32,53 @@ const tracks = {
   combatTrack: { interval: 0.16, notes: [38,38,0,38,45,0,38,36,38,0,41,38,34,0,41,0,38,0,38,38,46,0,45,43,34,34,0,41,33,0,36,0,38,38,0,38,45,0,38,36,41,0,41,48,36,0,46,0,39,39,0,39,46,0,44,41,38,0,38,41,34,0,36,0], beat: true }
 };
 
+const clampVolume = value => {
+  const num = Number(value);
+  return Number.isFinite(num) ? Math.max(0, Math.min(1, num)) : 1;
+};
+
+const readVolumes = () => {
+  const saved = game.settings.get(ID, "audioVolumes");
+  const raw = saved && typeof saved === "object" ? saved : {};
+  return {
+    master: clampVolume(raw.master ?? 1),
+    effects: clampVolume(raw.effects ?? 1),
+    music: clampVolume(raw.music ?? 1)
+  };
+};
+
 export class SoloAudio {
   constructor() {
     this.muted = game.settings.get(ID, "muted");
+    this.volumes = readVolumes();
     this.shortSounds = new Set();
+  }
+
+  get musicGain() {
+    return this.volumes.master * this.volumes.music;
+  }
+
+  get effectsGain() {
+    return this.volumes.master * this.volumes.effects;
+  }
+
+  applyVolumes() {
+    const musicLevel = 0.21 * this.musicGain;
+    const sfxLevel = this.effectsGain;
+    if (this.music) this.music.gain.value = musicLevel;
+    if (this.effects) this.effects.gain.value = sfxLevel;
+    if (this.media) this.media.volume = musicLevel;
+    this.cabin?.setVolume(sfxLevel);
+    for (const sound of this.shortSounds) {
+      sound.volume = clampVolume((sound._lrBaseVolume ?? 1) * sfxLevel);
+    }
+  }
+
+  setVolume(channel, value) {
+    if (!(channel in this.volumes)) return;
+    this.volumes = { ...this.volumes, [channel]: clampVolume(value) };
+    this.applyVolumes();
+    void game.settings.set(ID, "audioVolumes", { ...this.volumes }).catch(console.warn);
   }
 
   activate() {
@@ -39,12 +86,22 @@ export class SoloAudio {
     if (!this.context) {
       this.context = new AudioContext();
       this.music = this.context.createGain();
-      this.music.gain.value = 0.21;
+      this.music.gain.value = 0.21 * this.musicGain;
       this.music.connect(this.context.destination);
+      this.effects = this.context.createGain();
+      this.effects.gain.value = this.effectsGain;
+      this.effects.connect(this.context.destination);
       this.noise = this.context.createBuffer(1, Math.floor(this.context.sampleRate * 0.2), this.context.sampleRate);
       const samples = this.noise.getChannelData(0);
       for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
       const context = this.context;
+      if (game.modules?.has("multilevel-tokens")) {
+        void fetch(foundry.utils.getRoute(stoneWalk))
+          .then(response => response.ok ? response.arrayBuffer() : Promise.reject())
+          .then(data => context.decodeAudioData(data))
+          .then(buffer => { if (buffer.duration >= 2.615) this.walk = buffer; })
+          .catch(() => {}); // Keep the built-in effect if the optional recording is missing.
+      }
       void fetch(foundry.utils.getRoute("systems/trauma-team/solo/assets/navi-medical.wav"))
         .then(response => response.arrayBuffer())
         .then(data => context.decodeAudioData(data))
@@ -64,7 +121,7 @@ export class SoloAudio {
       ? foundry.utils.getRoute(encodeURI(decodePath(path))) : "";
   }
 
-  tone(time, duration, freq, end, volume, type, output = this.context.destination) {
+  tone(time, duration, freq, end, volume, type, output = this.effects ?? this.context.destination) {
     const source = this.context.createOscillator(), envelope = this.context.createGain();
     source.type = type;
     source.frequency.setValueAtTime(freq, time);
@@ -75,7 +132,7 @@ export class SoloAudio {
     source.start(time); source.stop(time + duration);
   }
 
-  texture(time, duration, frequency, volume, output = this.context.destination) {
+  texture(time, duration, frequency, volume, output = this.effects ?? this.context.destination) {
     const source = this.context.createBufferSource(), filter = this.context.createBiquadFilter(), envelope = this.context.createGain();
     source.buffer = this.noise;
     filter.type = "bandpass";
@@ -103,12 +160,36 @@ export class SoloAudio {
     filter.frequency.exponentialRampToValueAtTime(120, t + 0.72);
     gain.gain.setValueAtTime(0.78, t);
     gain.gain.exponentialRampToValueAtTime(0.002, t + 1.35);
-    rumble.connect(filter).connect(gain).connect(ctx.destination);
+    rumble.connect(filter).connect(gain).connect(this.effects ?? ctx.destination);
     rumble.start(t);
     rumble.stop(t + 1.35);
     for (const delay of [0.085, 0.17, 0.29, 0.43]) {
       this.texture(t + delay, 0.16, 480 + 1600 * delay, 0.21 * Math.exp(-5 * delay));
     }
+  }
+
+  playStep() {
+    const ctx = this.context;
+    const now = ctx.currentTime;
+    if (now - this.lastStep < 0.16) return;
+    this.lastStep = now;
+    const [offset, duration, level] = steps[this.stepIndex ?? 0];
+    this.stepIndex = ((this.stepIndex ?? 0) + 1) % steps.length;
+    const source = ctx.createBufferSource();
+    source.buffer = this.walk;
+    const rate = 0.96 + Math.random() * 0.08;
+    source.playbackRate.value = rate;
+    const gain = ctx.createGain();
+    const end = now + duration / rate;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(level, now + 0.008);
+    gain.gain.setValueAtTime(level, end - 0.09);
+    gain.gain.linearRampToValueAtTime(0, end);
+    source.connect(gain).connect(this.effects ?? ctx.destination);
+    this.activeSteps ??= new Set();
+    this.activeSteps.add(source);
+    source.onended = () => this.activeSteps.delete(source);
+    source.start(now, offset, duration);
   }
 
   effect(key) {
@@ -119,6 +200,8 @@ export class SoloAudio {
       if (key === "clickSound") {
         this.tone(t, 0.045, 760, 510, 0.048, "triangle");
         this.texture(t, 0.035, 2100, 0.11);
+      } else if (key === "footstepSound" && this.walk) {
+        this.playStep();
       } else {
         this.tone(t, 0.09, 105, 47, 0.073, "sine");
         this.texture(t, 0.105, 350 + Math.random() * 290, 0.24);
@@ -127,7 +210,8 @@ export class SoloAudio {
     const path = this.path(key);
     if (!path) return fallback();
     const media = new Audio(path);
-    media.volume = key === "clickSound" ? 0.27 : 0.35;
+    media._lrBaseVolume = key === "clickSound" ? 0.27 : 0.35;
+    media.volume = media._lrBaseVolume * this.effectsGain;
     this.shortSounds.add(media);
     media.addEventListener("ended", () => this.shortSounds.delete(media), { once: true });
     void media.play().catch(() => { this.shortSounds.delete(media); fallback(); });
@@ -139,7 +223,8 @@ export class SoloAudio {
       : ["echo", "suture", "kite"].includes(unit.id);
     const file = (female ? "human-female" : "human") + "-hit-" + (1 + Math.floor(Math.random()*3)) + ".ogg";
     const voice = new Audio(foundry.utils.getRoute("systems/trauma-team/solo/assets/voices/" + file));
-    voice.volume = 0.48;
+    voice._lrBaseVolume = 0.48;
+    voice.volume = 0.48 * this.effectsGain;
     this.shortSounds.add(voice);
     const done = () => this.shortSounds.delete(voice);
     voice.addEventListener("ended", done, { once:true });
@@ -172,7 +257,7 @@ export class SoloAudio {
       source.buffer = this.shotSample;
       gain.gain.setValueAtTime(burst ? 0.35 : 0.52, time);
       gain.gain.setTargetAtTime(0.001, time + duration * 0.62, duration * 0.08);
-      source.connect(gain).connect(this.context.destination);
+      source.connect(gain).connect(this.effects ?? this.context.destination);
       source.start(time, shotOnset);
       source.stop(time + duration);
       return;
@@ -180,8 +265,18 @@ export class SoloAudio {
     this.texture(time, 0.105, 740, 0.34);
   }
 
+  stopCabin() {
+    this.cabin?.stop();
+    this.cabin = null;
+  }
+
   stage(stage) {
     this.active = stage;
+    if (stage !== "flight" || this.muted) this.stopCabin();
+    else {
+      if (this.cabin?.blocked) this.stopCabin();
+      this.cabin ??= new Cabin(this.context, this.effectsGain);
+    }
     const key = ["flight","tactical"].includes(stage) ? "combatTrack" : "menuTrack";
     if (this.muted || this.current === key) return;
     this.stopTrack();
@@ -191,7 +286,7 @@ export class SoloAudio {
     const media = new Audio(path);
     this.media = media;
     media.loop = true;
-    media.volume = 0.21;
+    media.volume = 0.21 * this.musicGain;
     media.addEventListener("error", () => this.trackFailed(media), { once: true });
     this.playTrack(media);
   }
@@ -259,7 +354,7 @@ export class SoloAudio {
         source.buffer = this.medicalBank;
         source.playbackRate.value = rate;
         gain.gain.value = volume;
-        source.connect(gain).connect(this.context.destination);
+        source.connect(gain).connect(this.effects ?? this.context.destination);
         this.trackMedical(source,event,options);
         source.start(this.context.currentTime+delay,offset,length);
       }
@@ -270,7 +365,7 @@ export class SoloAudio {
     buffer.copyToChannel(samples,0);
     const source = this.context.createBufferSource();
     source.buffer = buffer;
-    source.connect(this.context.destination);
+    source.connect(this.effects ?? this.context.destination);
     this.trackMedical(source,event,options);
     source.start();
   }
@@ -306,6 +401,9 @@ export class SoloAudio {
   }
 
   stop({ preserveTrack = false } = {}) {
+    this.stopCabin();
+    for (const source of this.activeSteps ?? []) source.stop();
+    this.lastStep = undefined;
     for (const source of this.medicalSources ?? []) source.stop();
     if (preserveTrack) this.media?.pause();
     else this.stopTrack();

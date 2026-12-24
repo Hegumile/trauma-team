@@ -20,7 +20,8 @@
         "triage": [
           "hémorragie",
           "respiration",
-          "hémorragie"
+          "choc",
+          "fibrillation"
         ],
         "successNode": "scene-6",
         "roundLimit": 22,

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildMission, canExtract, canShoot, CONTRACTS, distance, flood, reachable, turretTarget, units, visibleCells } from "../scripts/game.mjs";
+import { balconyZone, buildMission, canExtract, canShoot, CONTRACTS, distance, flood, indexOf, reachable, turretTarget, units, visibleCells } from "../scripts/game.mjs";
 
 test("La Navi laisse voir les personnages mais bloque leurs tirs dans les deux sens", () => {
   const member = { hp: 1, pos: 5 }, enemy = { hp: 1, pos: 9 };
@@ -58,5 +58,36 @@ test("Embarquement tout autour de la Navi, coins compris", () => {
   for (let pos = 0; pos < 36; pos++) {
     carrier.pos = pos;
     assert.equal(canExtract(t), [7,8,9,10,13,16,19,22,25,26,27,28].includes(pos));
+  }
+});
+
+test("Le tuto garde Iris à distance de la Navi avec un retour possible", () => {
+  const contract = {...CONTRACTS.find(c => c.id === "tanner"), roundLimit:22};
+  for (let seed = 0; seed < 100; seed++) {
+    const t = buildMission(contract,seed,0);
+    assert.ok(distance(t.exit,t.client,t) >= 10, String(seed));
+    assert.ok(flood(t,t.exit).get(t.client) <= 30, String(seed));
+    assert.equal(t.victims.find(v => v.id === "client").pos,t.client);
+    assert.equal(new Set(t.victims.map(v => v.pos)).size,t.victims.length);
+  }
+});
+
+test("La zone de la Navi forme un balcon ouvert sur le précipice", () => {
+  for (const contract of CONTRACTS) for (let seed = 1; seed <= 20; seed++) {
+    const t = buildMission(contract, seed, 0);
+    const balcony = balconyZone(t);
+    assert.ok(balcony);
+    assert.equal(balcony.side, "left");
+    assert.equal(balcony.top, 0);
+    assert.equal(balcony.bottom, t.height - 1);
+    assert.equal(balcony.ledgeX, t.navi.x + t.navi.width);
+    for (const pos of t.navi.footprint) {
+      assert.ok(balcony.abyssCells.has(pos));
+    }
+    for (let y = 0; y < t.height; y++) for (let x = 0; x < balcony.ledgeX; x++) {
+      const pos = indexOf(x, y, t);
+      assert.ok(t.cells[pos] === "#" || t.navi.footprint.includes(pos));
+      assert.ok(balcony.abyssCells.has(pos));
+    }
   }
 });

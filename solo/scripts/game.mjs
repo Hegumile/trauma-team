@@ -1,3 +1,7 @@
+import { pickGangForArea, pickGangEnemies, tacticFor, gangsForArea, gangById, gangSprite, selectEnemyTarget, enemyProfileById, enemyWeaponLabels } from "./gangs.mjs";
+
+export { gangsForArea, gangById, gangSprite, tacticFor, selectEnemyTarget, enemyProfileById, enemyWeaponLabels };
+
 export const CREW = [
   { id: "rook", mark: "R", name: "Rook", role: "Assaut", bio: "Protège son équipe quitte à contredire le dispatch." },
   { id: "suture", mark: "S", name: "Suture", role: "Médecin", medic: true, bio: "Juge ses contrats au nombre de personnes ramenées." },
@@ -62,6 +66,14 @@ export function facingBetween(from,to,t) {
   const a = point(from,t), b = point(to,t);
   return (Math.atan2(b.x-a.x,a.y-b.y)*180/Math.PI+360)%360;
 }
+export function routeFacings(origin, route, t) {
+  const headings = route.map((cell, i) => facingBetween(i ? route[i - 1] : origin, cell, t));
+  return headings.map((incoming, i) => {
+    const outgoing = headings[i + 1] ?? incoming;
+    const turn = (outgoing - incoming + 540) % 360 - 180;
+    return turn === -180 ? outgoing : (incoming + turn / 2 + 360) % 360;
+  });
+}
 export function distance(a,b,t) {
   const p = point(a,t), q = point(b,t);
   return Math.abs(p.x-q.x)+Math.abs(p.y-q.y);
@@ -69,7 +81,7 @@ export function distance(a,b,t) {
 export const difficulty = contract => contract.difficulty ?? Math.max(1, Math.min(3, contract.threats-1));
 const defaultRoundLimits = [44, 40, 36];
 export const missionRoundLimit = contract => contract.roundLimit ?? defaultRoundLimits[difficulty(contract) - 1];
-export const roundsRemaining = tactical => tactical.medicineUsed
+export const roundsRemaining = tactical => tactical.medicineUsed || tactical.integrity <= 0
   ? null
   : Math.max(0, tactical.roundLimit - tactical.round + 1);
 
@@ -99,6 +111,32 @@ export function resizeNavi(t) {
 
 export const occupiedByNavi = (t, pos) => t.navi?.footprint.includes(pos);
 
+export function balconyZone(t) {
+  const gun = t?.navi;
+  if (!gun) return null;
+  const width = mapWidth(t), height = mapHeight(t);
+  const entry = point(t.exit, t);
+  const side = entry.x >= gun.x + gun.width ? "left" : "right";
+  const top = 0;
+  const bottom = height - 1;
+  const ledgeX = side === "left" ? gun.x + gun.width : gun.x;
+  const minX = side === "left" ? 0 : gun.x;
+  const maxX = side === "left" ? gun.x + gun.width - 1 : width - 1;
+  const overhangX = side === "left" ? gun.x : gun.x + gun.width - 1;
+  const abyssCells = new Set();
+  for (let y = top; y <= bottom; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const pos = indexOf(x, y, t);
+      if (t.cells[pos] === "#" || occupiedByNavi(t, pos)) abyssCells.add(pos);
+    }
+  }
+  return {
+    side, top, bottom, ledgeX, overhangX,
+    minX, maxX,
+    abyssCells
+  };
+}
+
 export function flood(t, origin) {
   const reached = new Map([[origin,0]]), queue = [origin];
   for (const pos of queue) for (const next of neighbors(pos,t)) {
@@ -111,9 +149,10 @@ export function flood(t, origin) {
 
 export function generatePlan(tier, seed) {
   const roll = rng(seed);
-  const t = {width:20+tier*5+roll(3),height:15+tier*4+roll(3)};
+  const cliffCols = 6;
+  const t = {width:22+tier*5+roll(3),height:15+tier*4+roll(3)};
   t.cells = Array(t.width*t.height).fill("#");
-  const root = {x:1,y:1,w:t.width-2,h:t.height-2}, leaves = [root];
+  const root = {x:cliffCols,y:1,w:t.width-cliffCols-1,h:t.height-2}, leaves = [root];
   const count = 3+tier*2+roll(3);
   while (leaves.length < count) {
     const choices = leaves.filter(room=>room.w>=12 || room.h>=12).sort((a,b)=>b.w*b.h-a.w*a.h);
@@ -156,14 +195,21 @@ export function generatePlan(tier, seed) {
     corridor(leaves[i].anchor,leaves[(i+offset)%leaves.length].anchor);
   }
   const [entry,...others]=[...leaves].sort((a,b)=>a.anchor.x-b.anchor.x);
-  // Keep a walkable ring so the hull cannot cut an existing corridor.
-  const x = Math.max(5, entry.anchor.x), y = Math.max(5, Math.min(t.height-6, entry.anchor.y));
+  // Place the Navi hovering completely outside the straight west balcony edge over the precipice.
+  const x = cliffCols;
+  const y = Math.max(5, Math.min(t.height-6, entry.anchor.y));
   const exit=indexOf(x,y,t);
   t.navi = makeNavi({...t,exit}, x-2, y-1);
+  for (const pos of t.navi.footprint) t.cells[pos] = ".";
   const landing = new Set();
-  for (let j=y-4;j<=y+4;j++) for (let i=x-4;i<=x+1;i++) {
+  for (let j=y-2;j<=y+3;j++) for (let i=x;i<=x+2;i++) {
     floor(i,j);
     landing.add(indexOf(i,j,t));
+  }
+  corridor({x:x+1,y}, entry.anchor);
+  const connected = flood(t, exit);
+  for (let pos = 0; pos < t.cells.length; pos++) {
+    if (t.cells[pos] === "." && !occupiedByNavi(t, pos) && !connected.has(pos)) t.cells[pos] = "#";
   }
   let free=t.cells.filter(value=>value===".").length - t.navi.footprint.length;
   function placeObstacle(pos) {
@@ -172,7 +218,7 @@ export function generatePlan(tier, seed) {
     else free--;
   }
   for (const room of leaves) {
-    const options=room.interior.filter(pos=>!landing.has(pos));
+    const options=room.interior.filter(pos=>!landing.has(pos) && t.cells[pos]===".");
     const amount=Math.min(options.length,roll(2+tier));
     for(let i=0;i<amount;i++){
       const [pos]=options.splice(roll(options.length),1);
@@ -234,21 +280,23 @@ export function buildMission(contract,seed,flightErrors,roster=CREW.slice(0,3)) 
   const roll=rng(seed^0x54f8932a);
   const plan=contract.plan?.length?parsePlan(contract.plan):generatePlan(difficulty(contract),seed);
   const {exit,client:initialPosition}=plan;
-  const near=[...flood(plan,exit)].filter(([pos])=>pos!==initialPosition);
+  const distances = flood(plan,exit);
+  const near=[...distances].filter(([pos])=>pos!==initialPosition);
   const team=roster.map((member,i)=>({...member,hp:member.hp??1,maxHp:member.maxHp??1,pos:near[i]?.[0]??exit}));
   const reserved=new Set([...team.map(unit=>unit.pos),initialPosition]);
   const available=near.filter(([pos,steps])=>steps>=3 &&
     (!plan.navi || plan.navi.footprint.every(cell=>distance(cell,pos,plan)>1))).map(([pos])=>pos);
-  const enemies=Array.from({length:contract.threats},(_,i)=>{
-    const desired=plan.spawns.filter(pos=>!reserved.has(pos));
-    const farther=available.filter(pos=>!reserved.has(pos));
-    const options=desired.length?desired:farther.length?farther:near.map(([pos])=>pos).filter(pos=>!reserved.has(pos));
-    const pos=options[roll(options.length)];
+  const gang = pickGangForArea(contract.area, roll);
+  const archetypes = pickGangEnemies(gang, contract.threats, difficulty(contract), roll);
+  const enemies = archetypes.map((profile, i) => {
+    const desired = plan.spawns.filter(pos => !reserved.has(pos));
+    const farther = available.filter(pos => !reserved.has(pos));
+    const options = desired.length ? desired : farther.length ? farther : near.map(([pos]) => pos).filter(pos => !reserved.has(pos));
+    const pos = options[roll(options.length)];
     reserved.add(pos);
-    return {id:"hostile-"+i,name:"Hostile "+(i+1),mark:"!",pos,hp:1,maxHp:1,enemy:true};
+    return { id: "hostile-" + i, ...profile, pos, hp: 1, maxHp: 1, enemy: true };
   });
   // Keep the authored rescue point in the pool and spread the rest across distance bands.
-  const distances = new Map(near);
   const maxSteps = 2 * (missionRoundLimit(contract) - 7);
   const free = available.filter(pos => !reserved.has(pos));
   const count = Math.min(free.length, 2 + roll(4));
@@ -259,14 +307,58 @@ export function buildMission(contract,seed,flightErrors,roster=CREW.slice(0,3)) 
     positions.push(free[start + roll(end - start)]);
   }
   const viable = positions.filter(pos => pos === initialPosition || distances.get(pos) <= maxSteps);
-  const client = viable[roll(viable.length)];
+  let candidates = viable;
+  if (contract.id === "tanner") {
+    const validTarget = pos => distance(exit,pos,plan) >= 10 && distances.get(pos) <= maxSteps;
+    candidates = positions.filter(validTarget);
+    if (!candidates.length) {
+      // Keep the victim count when the random sample misses the distant rooms.
+      candidates = free.filter(validTarget);
+      if (!candidates.length) throw Error("Le tutoriel exige une case libre à au moins 10 cases de la sortie de la Navi, accessible dans le délai de la mission.");
+    }
+  }
+  const client = candidates[roll(candidates.length)];
+  if (!positions.includes(client)) positions[positions.length - 1] = client;
   const victims = positions.map((pos, i) => ({
     id: pos === client ? "client" : "victim-" + i, pos, number: i + 1,
     insured: pos === client || roll(2) === 1, identified: false, stabilized: null
   }));
-  const tactical={...plan,client,victims,carrier:null,found:false,enemies,team,round:1,roundLimit:missionRoundLimit(contract),terrainVersion:1,
+  if (contract.tutorials?.tactical && !plan.spawns.length && enemies.length) {
+    const landingSight = visibleCells({ ...plan, team, enemies: [] });
+    const taken = new Set([...team.map(u => u.pos), client, ...victims.map(v => v.pos), ...enemies.map(e => e.pos)]);
+    const hiddenPool = available.filter(pos => !landingSight.has(pos));
+    for (const enemy of enemies) {
+      if (!landingSight.has(enemy.pos)) continue;
+      const replacement = hiddenPool.find(pos => !taken.has(pos));
+      if (replacement != null) {
+        taken.delete(enemy.pos);
+        enemy.pos = replacement;
+        taken.add(replacement);
+      }
+    }
+    const route = traceRoute(plan, { pos: exit }, client, reachable({ ...plan, team: [], enemies: [], client: -1 }, { pos: exit }, plan.cells.length));
+    const seesEnemy = pos => enemies.some(enemy => distance(pos, enemy.pos, plan) <= 7 && lineOfSight(plan, pos, enemy.pos));
+    if (route.length && !route.some(seesEnemy)) {
+      const mid = Math.floor(route.length / 2);
+      const steps = route.map((pos, index) => ({ pos, dist: Math.abs(index - mid) })).sort((a, b) => a.dist - b.dist);
+      let ambush = null;
+      for (const { pos: step } of steps) {
+        const candidate = hiddenPool.find(pos => !taken.has(pos) && distance(step, pos, plan) <= 7 && lineOfSight(plan, step, pos));
+        if (candidate != null) {
+          ambush = candidate;
+          break;
+        }
+      }
+      if (ambush != null) {
+        taken.delete(enemies[0].pos);
+        enemies[0].pos = ambush;
+        taken.add(ambush);
+      }
+    }
+  }
+  const tactical={...plan,client,victims,carrier:null,found:false,gang:gang.id,gangName:gang.name,enemies,team,round:1,roundLimit:missionRoundLimit(contract),terrainVersion:1,
     integrity:Math.max(34,86-flightErrors*8-(difficulty(contract)-1)*7),
-    seen:[],log:["Équipe au point d’entrée. Approchez un médecin des victimes pour les identifier."]};
+    seen:[],log:["Équipe au point d’entrée · Présence hostile identifiée : " + gang.name + ". Approchez un médecin des victimes pour les identifier."]};
   scout(tactical);
   return tactical;
 }
@@ -309,26 +401,84 @@ export function prepareMissionRounds(tactical, contract) {
 
 export function advanceMissionRound(tactical) {
   tactical.round++;
+  for (const unit of tactical.team) resetTurnActions(unit);
   if (roundsRemaining(tactical) === 0) {
     tactical.integrity = 0;
     return false;
   }
-  for (const unit of tactical.team) resetTurnActions(unit);
   return true;
+}
+
+export const isEnemyActive = enemy => Boolean(enemy && enemy.hp > 0 && !enemy.fled);
+
+export function enemyHealthStatus(enemy) {
+  const maxHp = Number.isFinite(enemy?.maxHp) && enemy.maxHp > 0 ? enemy.maxHp : 1;
+  const hp = Number.isFinite(enemy?.hp) ? Math.max(0, Math.min(maxHp, enemy.hp)) : 0;
+  const ratio = hp / maxHp;
+  if (hp <= 0) return { hp, maxHp, ratio: 0, key: "dead", label: "Neutralisé", hex: 0x7b8d99, css: "#7b8d99" };
+  if (ratio <= 0.25) return { hp, maxHp, ratio, key: "critical", label: "Critique", hex: 0xff455a, css: "#ff455a" };
+  if (ratio <= 0.5) return { hp, maxHp, ratio, key: "wounded", label: "Blessé", hex: 0xffa73b, css: "#ffa73b" };
+  if (ratio < 1) return { hp, maxHp, ratio, key: "grazed", label: "Touché", hex: 0xd8ea63, css: "#d8ea63" };
+  return { hp, maxHp, ratio: 1, key: "unharmed", label: "Indemne", hex: 0x54efb6, css: "#54efb6" };
+}
+
+export const MORALE_DV = 10;
+
+export function isBorderCell(t, pos) {
+  const { x, y } = point(pos, t);
+  return x === 0 || y === 0 || x === mapWidth(t) - 1 || y === mapHeight(t) - 1;
+}
+
+export function needsMoraleCheck(unit, hpLoss) {
+  return Boolean(
+    unit?.enemy && hpLoss > 0 && unit.hp > 0 && !unit.fleeing && !unit.fled
+    && unit.maxHp > 0 && unit.hp <= Math.floor(unit.maxHp / 2)
+  );
+}
+
+export function resolveMoraleCheck(t, enemy, roll) {
+  const will = Number.isFinite(enemy.will) ? enemy.will : 5;
+  const total = roll + will;
+  const held = total > MORALE_DV;
+  if (!held) {
+    enemy.fleeing = true;
+    log(t, enemy.name + " rate son jet de moral (" + total + " / SD " + MORALE_DV + ") et panique ! Il va fuir.");
+  } else {
+    log(t, enemy.name + " réussit son jet de moral (" + total + " / SD " + MORALE_DV + ") et tient bon.");
+  }
+  return { roll, will, total, dv: MORALE_DV, held, fleeing: !held };
 }
 
 export function canExtractHere(t) {
   return Boolean(t.integrity > 0 && t.medicineUsed && t.team.some(unit => unit.id === t.carrier && unit.hp > 0)
-    && t.enemies.every(enemy => enemy.hp <= 0));
+    && t.enemies.every(enemy => !isEnemyActive(enemy)));
 }
 
 export function canExtract(t) {
   if (canExtractHere(t)) return true;
   const carrier = t.team.find(member => member.id === t.carrier && member.hp > 0);
   if (!(t.integrity > 0) || !carrier) return false;
-  if (!t.navi) return distance(carrier.pos, t.exit, t) <= 1;
-  const {x, y} = point(carrier.pos, t);
-  return !occupiedByNavi(t, carrier.pos) && t.navi.footprint.some(pos => {
+  return nearNavi(t, carrier.pos);
+}
+
+export function retreatReason(t) {
+  if (t.integrity <= 0) return "Le client est mort.";
+  if (t.team.some(unit => isMedic(unit) && unit.hp <= 0)) return "Un médecin de l’équipe est mort.";
+  return null;
+}
+
+export function canRetreat(t) {
+  return Boolean(retreatReason(t) && t.team.some(unit => unit.hp > 0 && nearNavi(t, unit.pos)));
+}
+
+export function canAbandon(t) {
+  return Boolean(!retreatReason(t) && t.team.some(unit => unit.hp > 0 && nearNavi(t, unit.pos)));
+}
+
+export function nearNavi(t, position) {
+  if (!t.navi) return distance(position, t.exit, t) <= 1;
+  const {x, y} = point(position, t);
+  return !occupiedByNavi(t, position) && t.navi.footprint.some(pos => {
     const cell = point(pos, t);
     return Math.max(Math.abs(x - cell.x), Math.abs(y - cell.y)) === 1;
   });
@@ -368,6 +518,7 @@ export function useObstacle(t, unit, pos) {
     }
   } else {
     unit.pos = action.dest;
+    delete unit.lean;
     unit.inCover = false;
   }
   unit.action = false;
@@ -378,21 +529,52 @@ export function useObstacle(t, unit, pos) {
 export const COVER = 4;
 export const COVER_PENALTY = 2;
 
-export function adjacentCover(t, unit) {
+export function wallCorners(t, unit) {
+  const sides = neighbors(unit.pos, t);
+  const corners = [];
+  const walls = sides.filter(p => t.cells[p] === "#");
+  // Perpendicular walls beside the unit form an inside corner, even on short walls.
   const { x, y } = point(unit.pos, t);
-  for (const [dx, dy] of [...directions, [1,1], [1,-1], [-1,1], [-1,-1]]) {
+  if (walls.some(w => point(w, t).x === x) && walls.some(w => point(w, t).y === y)) return [];
+  for (const wall of walls) {
+    for (const side of sides) {
+      if (blocks(t.cells[side]) || occupiedByNavi(t, side)) continue;
+      // The square beyond the shoulder must open past the end of the wall.
+      const gap = side + wall - unit.pos;
+      if (gap === unit.pos || blocks(t.cells[gap]) || occupiedByNavi(t, gap)) continue;
+      corners.push({ wall, side });
+    }
+  }
+  return corners;
+}
+
+export function sightOrigin(t, unit) {
+  return unit.lean != null && wallCorners(t, unit).some(c => c.side === unit.lean) ? unit.lean : unit.pos;
+}
+
+export function adjacentCovers(t, unit) {
+  const { x, y } = point(unit.pos, t);
+  const covers = [];
+  for (const [dx, dy] of directions) {
     const nx = x + dx, ny = y + dy;
     if (nx < 0 || nx >= mapWidth(t) || ny < 0 || ny >= mapHeight(t)) continue;
     const pos = indexOf(nx, ny, t);
-    if (isObstacle(t.cells[pos]) && lineOfSight(t, unit.pos, pos)) return pos;
+    if (isObstacle(t.cells[pos]) && lineOfSight(t, unit.pos, pos)) covers.push(pos);
   }
+  return covers;
 }
 
-export function takeCover(t, unit) {
-  if (!unit.action || unit.inCover || unit.hp <= 0 || adjacentCover(t, unit) == null) return false;
+export function adjacentCover(t, unit) {
+  return adjacentCovers(t, unit)[0];
+}
+
+export function takeCover(t, unit, preferred) {
+  const covers = adjacentCovers(t, unit);
+  const cover = preferred != null && covers.includes(preferred) ? preferred : covers[0];
+  if (unit.inCover || unit.hp <= 0 || cover == null) return false;
   unit.inCover = true;
-  unit.action = false;
-  unit.shotsLeft = 0;
+  unit.rotation = facingBetween(unit.pos, cover, t);
+  delete unit.lean;
   return true;
 }
 
@@ -401,23 +583,30 @@ export function coverBonus(t, attacker, target) {
   return protection(t, attacker, target);
 }
 
+export function hasCoverShield(t, unit, visible = visibleCells(t)) {
+  if (!unit.inCover) return false;
+  const threats = unit.enemy
+    ? t.team.filter(other => other.hp > 0)
+    : t.enemies.filter(other => other.hp > 0 && !other.fled && visible.has(other.pos));
+  return !threats.length || threats.some(other => coverBonus(t, other, unit) > 0);
+}
+
 function protection(t, attacker, target) {
   const { x, y } = point(target.pos, t);
-  const from = point(attacker.pos, t);
+  const from = point(sightOrigin(t, attacker), t);
   const dx = from.x - x, dy = from.y - y;
-  const ax = Math.abs(dx), ay = Math.abs(dy);
   const nx = x + Math.sign(dx), ny = y + Math.sign(dy);
   const obstacle = (i, j) => isObstacle(t.cells[indexOf(i, j, t)]);
-  // Trace from the target centre through the adjacent squares, excluding corner touches.
-  if (ax > ay && obstacle(nx, y)) return COVER;
-  if (ay > ax && obstacle(x, ny)) return COVER;
-  return 3 * Math.min(ax, ay) > Math.max(ax, ay) && obstacle(nx, ny) ? COVER : 0;
+  // Grant cover when the attacker is strictly less than 90 degrees from an adjacent obstacle.
+  if (dx && obstacle(nx, y)) return COVER;
+  if (dy && obstacle(x, ny)) return COVER;
+  return 0;
 }
 
 export function hasContact(t) {
   const visible = visibleCells(t);
   // Proximity sustains an existing fight without revealing enemies during exploration.
-  return t.enemies.some(enemy => enemy.hp > 0 && (
+  return t.enemies.some(enemy => isEnemyActive(enemy) && (
     visible.has(enemy.pos) ||
     (t.order && t.team.some(member => member.hp > 0 && distance(member.pos, enemy.pos, t) <= 10))
   ));
@@ -444,7 +633,7 @@ export function routeTo(t, unit, destination, steps, canStep = () => true) {
   return traceRoute(t, unit, destination, paths, canStep);
 }
 
-function traceRoute(t, unit, destination, paths, canStep = () => true) {
+export function traceRoute(t, unit, destination, paths, canStep = () => true) {
   if (!paths.has(destination) || destination === unit.pos) return [];
   const route = [destination];
   while (paths.get(route[0]) > 1) {
@@ -456,7 +645,7 @@ function traceRoute(t, unit, destination, paths, canStep = () => true) {
 }
 
 export function reachable(t, unit, steps, canStep = () => true) {
-  const blocked = new Set(units(t).filter(other => other.hp > 0 && other.id !== unit.id && (unit.enemy || other.enemy)).map(other => other.pos));
+  const blocked = new Set(units(t).filter(other => other.hp > 0 && !other.fled && other.id !== unit.id && (unit.enemy || other.enemy)).map(other => other.pos));
   if (!t.carrier && (!t.victims || t.found)) blocked.add(t.client);
   const paths = new Map([[unit.pos, 0]]);
   const queue = [unit.pos];
@@ -498,7 +687,7 @@ function clearLine(t, start, end, checkNavi) {
 export function turretTarget(t, clearShot) {
   const gun = t.navi;
   if (!gun || gun.lastRound === t.round) return;
-  return t.enemies.filter(enemy => enemy.hp > 0 && distance(gun.pos, enemy.pos, t) <= gun.vision
+  return t.enemies.filter(enemy => isEnemyActive(enemy) && distance(gun.pos, enemy.pos, t) <= gun.vision
     && lineOfSight(t, gun.pos, enemy.pos) && clearShot(gun, enemy))
     .sort((a,b) => distance(gun.pos,a.pos,t) - distance(gun.pos,b.pos,t))[0];
 }
@@ -506,8 +695,10 @@ export function turretTarget(t, clearShot) {
 export function visibleCells(t, includeNavi = true) {
   const active = t.team.filter(member => member.hp > 0);
   if (includeNavi && t.navi) active.push(t.navi);
+  const observers = active.map(member => ({ member, origin: sightOrigin(t, member) }));
   return new Set([...t.cells.keys()].filter(pos =>
-    active.some(member => distance(member.pos,pos,t) <= (member.vision ?? (member.id === "echo" ? 9 : 7)) && lineOfSight(t, member.pos, pos))
+    observers.some(({member, origin}) => distance(member.pos,pos,t) <= (member.vision ?? (member.id === "echo" ? 9 : 7)) &&
+      (lineOfSight(t, member.pos, pos) || (origin !== member.pos && lineOfSight(t, origin, pos))))
   ));
 }
 
@@ -517,13 +708,38 @@ export function isMedic(member) {
   return member?.medic ?? (member?.id === "suture" || member?.id === "patch");
 }
 
+export const fieldCareCost = 20;
+
+export function fieldCareTargets(t, medic) {
+  if (!isMedic(medic) || !t.team.includes(medic) || medic.hp <= 0 || !medic.action ||
+      t.pendingTriage || (t.order && t.order[t.turn]?.id !== medic.id)) return [];
+  return t.team.filter(unit => unit.id !== medic.id && unit.hp > 0 && unit.hp < unit.maxHp &&
+    distance(medic.pos, unit.pos, t) <= 1);
+}
+
+export const fieldCareGain = unit => Math.min(10, unit.maxHp - unit.hp);
+
+export function treatAlly(run, medic, id) {
+  const ally = fieldCareTargets(run.tactical, medic).find(unit => unit.id === id);
+  const cost = run.tactical.freeCare || medic.freeCare ? 0 : fieldCareCost;
+  if (!ally || !Number.isFinite(run.credits) || run.credits < cost) return;
+  const gain = fieldCareGain(ally);
+  ally.hp += gain;
+  run.credits -= cost;
+  if (medic.freeCare) medic.freeCare = false;
+  else if (!cost) run.tactical.freeCare = false;
+  medic.action = false;
+  log(run.tactical, medic.name + " soigne " + ally.name + " · +" + gain + " PV · −" + cost + " €$.");
+  return ally;
+}
+
 export function nearbyVictims(t, member) {
   if (!isMedic(member) || member.hp <= 0 || !member.action) return [];
   if (t.order && t.order[t.turn]?.id !== member.id) return [];
   const pending = t.pendingTriage;
   if (pending && pending.medic !== member.id) return [];
   return (t.victims ?? []).filter(v => (!pending || pending.victim === v.id) &&
-    v.stabilized === null && distance(member.pos, v.pos, t) <= 1);
+    (v.id !== "client" || t.integrity > 0) && v.stabilized === null && distance(member.pos, v.pos, t) <= 1);
 }
 
 export function identifyVictim(t, member, id) {
@@ -532,8 +748,7 @@ export function identifyVictim(t, member, id) {
   victim.identified = true;
   t.pendingTriage = { medic: member.id, victim: id };
   if (id === "client") t.found = true;
-  log(t, "Victime " + victim.number + " · " + (id === "client" ? "Client identifié" :
-    victim.insured ? "Assurance Trauma Team" : "Sans assurance"));
+  log(t, "Victime " + victim.number + " · " + (id === "client" ? "Client identifié" : "Pas le client") + " · " + (victim.insured ? "Assuré" : "Non-assuré"));
 }
 
 export const maxHumanity = 6 * 10;
@@ -600,21 +815,51 @@ export function log(t, message) {
   t.log = [message, ...t.log].slice(0, 8);
 }
 
+export function shotLine(t, attacker, target) {
+  const start = sightOrigin(t, attacker), end = sightOrigin(t, target);
+  if (clearLine(t, start, end, attacker !== t.navi)) return { start, end };
+  if (end !== target.pos && clearLine(t, start, target.pos, attacker !== t.navi)) return { start, end: target.pos };
+}
+
 export function canShoot(t, attacker, target) {
-  return attacker.hp > 0 && target.hp > 0 && clearLine(t, attacker.pos, target.pos, attacker !== t.navi);
+  return attacker.hp > 0 && !attacker.fled && target.hp > 0 && !target.fled && Boolean(shotLine(t, attacker, target));
+}
+
+export function isMeleeRange(a, b, t) {
+  return distance(a, b, t) <= 1;
+}
+
+export function canEnemyAttack(t, enemy, target) {
+  return canShoot(t, enemy, target);
 }
 
 export function inBlast(t, origin, pos) {
   return distance(origin, pos, t) <= 2 && lineOfSight(t, origin, pos);
 }
 
+export function clientPosition(t) {
+  const carrier = t.carrier ? t.team.find(unit => unit.id === t.carrier) : null;
+  return carrier ? carrier.pos : t.client;
+}
+
+export function applyClientDamage(t, amount) {
+  const loss = Math.max(0, Math.round(amount));
+  if (!t || t.integrity <= 0 || loss <= 0) return 0;
+  const before = t.integrity;
+  t.integrity = Math.max(0, before - loss);
+  return before - t.integrity;
+}
+
 export function throwGrenade(t, enemy, clear, random = Math.random) {
   if (enemy.grenadeUsed || t.grenade || !t.round) return false;
+  const behavior = tacticFor(enemy);
+  if (!behavior.grenadeCovered && !behavior.grenadeOpen) return false;
   const target = t.team.filter(member =>
     distance(enemy.pos, member.pos, t) <= 8 && canShoot(t, enemy, member) && clear(enemy, member)
     && !t.enemies.some(ally => ally.hp > 0 && inBlast(t, member.pos, ally.pos)))
     .sort((a, b) => coverBonus(t, enemy, b) - coverBonus(t, enemy, a))[0];
-  if (!target || random() >= (coverBonus(t, enemy, target) ? 0.7 : 0.1)) return false;
+  const chance = target && coverBonus(t, enemy, target) ? behavior.grenadeCovered : behavior.grenadeOpen;
+  if (!target || random() >= chance) return false;
   t.grenade = { pos: target.pos, source: enemy.id };
   enemy.grenadeUsed = true;
   enemy.action = false;
@@ -656,13 +901,32 @@ export function advanceEnemy(t, enemy, canStep) {
   return candidates.sort((a, b) => score(a) - score(b))[0];
 }
 
+export function fleeEnemy(t, enemy, canStep = () => true) {
+  if (isBorderCell(t, enemy.pos)) return enemy.pos;
+  const active = t.team.filter(member => member.hp > 0);
+  const w = mapWidth(t), h = mapHeight(t);
+  const minDist = pos => active.length ? Math.min(...active.map(member => distance(pos, member.pos, t))) : 0;
+  const edgeDist = pos => {
+    const { x, y } = point(pos, t);
+    return Math.min(x, y, w - 1 - x, h - 1 - y);
+  };
+  const paths = reachable(t, enemy, enemy.move, canStep);
+  const candidates = [...paths.keys()];
+  const borderCells = candidates.filter(pos => isBorderCell(t, pos));
+  if (borderCells.length) {
+    return borderCells.sort((a, b) => minDist(b) - minDist(a) || paths.get(a) - paths.get(b))[0];
+  }
+  const score = pos => minDist(pos) * 2 - edgeDist(pos);
+  return candidates.sort((a, b) => score(b) - score(a) || edgeDist(a) - edgeDist(b))[0];
+}
+
 export const modes = [
-  { id: "easy", name: "Recrue", traffic: 0.75, accuracy: -2, time: 1.3,
-    description: "Trafic réduit de 25 %, tirs ennemis à −2 et 30 % de temps en plus pour les soins." },
-  { id: "normal", name: "Standard", traffic: 1, accuracy: 0, time: 1,
-    description: "Trafic, précision ennemie et délais de soins habituels." },
-  { id: "hard", name: "Vétéran", traffic: 1.25, accuracy: 2, time: 0.8,
-    description: "Trafic accru de 25 %, tirs ennemis à +2 et 20 % de temps en moins pour les soins." }
+  { id: "easy", name: "Recrue", prepSeconds: 60, accuracy: -2, time: 1.3,
+    description: "1 min de préparation, tirs ennemis à −2 et 30 % de temps en plus pour les soins." },
+  { id: "normal", name: "Standard", prepSeconds: 60, accuracy: 0, time: 1,
+    description: "1 min de préparation, précision ennemie et délais de soins habituels." },
+  { id: "hard", name: "Vétéran", prepSeconds: 60, accuracy: 2, time: 0.8,
+    description: "1 min de préparation, tirs ennemis à +2 et 20 % de temps en moins pour les soins." }
 ];
 export const modeFor = run => modes.find(mode => mode.id === run?.mode) ?? modes[1];
 
@@ -675,7 +939,8 @@ export function tierSettings(library, level) {
   const legacy = library.missionDefaults;
   const saved = library.defaultsByTier?.[priority] ??
     (legacy?.priority === priority ? {...legacy, applyRandom:!!library.useDefaultsForRandom} : {});
-  return structuredClone({threats:[4,6,8][level-1], reward, triage, roundLimit:null, tutorials:{}, applyRandom:true,
+  return structuredClone({threats:[4,6,8][level-1], reward, triage, roundLimit:null, tutorials:{},
+    successNode:"", failureNode:"", applyRandom:true,
     ...saved, priority, difficulty:level});
 }
 
@@ -709,7 +974,11 @@ export function randomMission(library = {}, random = Math.random) {
     id: "random", client, ...quarter,
     priority: tier.priority, difficulty: difficulty(tier), reward: tier.reward,
     threats: tier.threats, triage: defaults ? tier.triage : tier.triage.map(() => pick(["hémorragie", "respiration", "choc", "fibrillation"])),
-    ...(defaults ? {roundLimit:tier.roundLimit, tutorials:tier.tutorials} : {}),
+    ...(defaults ? {
+      roundLimit:tier.roundLimit, tutorials:tier.tutorials,
+      ...(tier.successNode ? {successNode:tier.successNode} : {}),
+      ...(tier.failureNode ? {failureNode:tier.failureNode} : {})
+    } : {}),
     details: "Balise de détresse localisée à " + quarter.area + ". Stabilisez le client et évacuez-le.",
     planName: plan?.name ?? "Génération procédurale",
     ...(plan ? { plan: plan.rows } : {}),
@@ -730,8 +999,8 @@ export function pickChoice(run, choice, library) {
   }
 }
 
-export function report(run, contract, success, reason) {
-  const reward = success ? contract.reward : 0;
+export function report(run, contract, success, reason, penalty = 0) {
+  const reward = success ? contract.reward : penalty > 0 ? -penalty : 0;
   run.credits += reward;
   run.sorties++;
   run.history.unshift({ client: contract.client, success, reason, reward });
@@ -785,11 +1054,16 @@ export function careImpulse(pulse, elapsed) {
   };
 }
 
-export function triageStep(run, contract, intervention, { position, timedOut = false, settings = careDefaults }) {
+export function triageStep(run, contract, intervention, { position, timedOut = false, settings = careDefaults, guided = false }) {
   const care = run.care;
   const correct = contract.triage[care.step] === intervention;
   const window = careWindow(care.step, contract.threats, settings);
   const onTime = !timedOut && position >= window.left && position <= window.right;
+  if (guided && (!correct || !onTime)) {
+    care.message = "Geste manqué · Réessaie cette alerte sans perte de vitalité.";
+    return;
+  }
+  if (correct && onTime) care.hasSuccess = true;
   const change = timedOut ? -settings.timeout : !correct ? -settings.wrong : onTime ? settings.gain : -settings.miss;
   const before = care.integrity;
   care.integrity = Math.max(0, Math.min(100, before + change));
@@ -799,7 +1073,8 @@ export function triageStep(run, contract, intervention, { position, timedOut = f
   care.message = result + " · " + (applied > 0 ? "+" : "") + applied + " pts";
   care.step++;
   if (care.integrity === 0 || care.step >= contract.triage.length) {
-    report(run, contract, care.integrity > 0, care.integrity > 0 ? "Client transféré vivant." : "Signal vital perdu en vol.");
+    const survived = care.integrity > 0 && care.hasSuccess === true;
+    report(run, contract, survived, survived ? "Client transféré vivant." : "Client décédé en vol. Aucune prime versée.", contract.reward);
   }
 }
 

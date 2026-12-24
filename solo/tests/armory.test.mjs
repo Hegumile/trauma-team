@@ -97,14 +97,22 @@ test("Jeton de mission, arme de service, munitions et gilet",async()=>{
   assert.equal(created[0].system.bodyLocation.sp,13);
   assert.equal(updates[0]["system.weaponSkill"],"Armes d’épaule");
   assert.equal(updates[0]["system.magazine.max"],24);
+  assert.equal(updates[0]["system.damage"],"6d6");
   assert.equal(updates[1]["system.amount"],48);
 });
 test("Power, tir visé Unity, Smart et dépenses par attaque",async t=>{
   const previous=globalThis.Hooks;
   t.after(()=>{globalThis.Hooks=previous;});
   globalThis.Hooks={callAll(){}};
-  for (const [en,id,aimed,remaining,bonus,dice] of [
-    ["Constitutional Arms Unity","suture",true,11,10,"5d6"],
+  for (const [en,id,aimed,remaining,bonus,dice,penetration=0] of [
+    // À 4 m avec un score de 20, sauf pour le fusil d’assaut, la marge ajoute 1d6.
+    ["Arasaka HJSH-18 Masamune","rook",false,21,10,"6d6"],
+    ["Budget Arms Carnage","fuse",false,4,10,"1d6 + 5d6+2"],
+    ["Rostović DB-2 Satara","fuse",true,1,5,"7d6",50],
+    ["Constitutional Arms Unity","suture",false,11,10,"5d6"],
+    ["Constitutional Arms Unity","suture",true,11,10,"6d6"],
+    ["Militech M-76e Omaha","kite",true,8,5,"5d6",50],
+    ["Militech M-10AF Lexington","echo",false,20,10,"4d6"],
     ["Arasaka HJKE-11 Yukimura","echo",false,27,5,"4d6"]
   ]) {
     const run=start();
@@ -122,7 +130,8 @@ test("Power, tir visé Unity, Smart et dépenses par attaque",async t=>{
     const result=await buildAttack({actor},{actor:{getStat:()=>7}},4,aimed,false,false,kit);
     assert.equal(formula,dice);
     assert.equal(result.damage.bonus,bonus);
-    assert.equal(result.attack,aimed?20:21);
+    assert.equal(result.damage.ignoreArmorPercent,penetration);
+    assert.equal(result.attack,kit.mode==="Smart"?21:20);
     assert.equal(mag,remaining);
   }
 });

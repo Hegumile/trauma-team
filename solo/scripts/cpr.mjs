@@ -1,18 +1,13 @@
 import { standardDV, weaponTable, shotCapacity } from "./rules.mjs";
 import { prepareDamage, addMarginDice } from "../../automation/scripts/margin.mjs";
 import { clientPortrait, crewPortrait } from "./game.mjs";
+import { GANG_WEAPONS, enemyProfileById, gangSprite } from "./gangs.mjs";
 
 export const ID = "trauma-team";
 export const HP = "system.derivedStats.hp.value";
 const MAG = "system.magazine.value";
 const statNames = ["int", "ref", "dex", "tech", "cool", "will", "luck", "move", "body", "emp"];
-const weapons = {
-  rifle: { name: "Fusil d’assaut", type: "assaultRifle", skill: "Shoulder Arms", damage: "5d6", magazine: 25, ammo: "rifle", rof: 1, auto: 4 },
-  heavy: { name: "Pistolet lourd", type: "heavyPistol", skill: "Handgun", damage: "3d6", magazine: 8, ammo: "heavyPistol", rof: 2 },
-  smg: { name: "Pistolet-mitrailleur", type: "smg", skill: "Handgun", damage: "2d6", magazine: 30, ammo: "medPistol", rof: 1, auto: 3 },
-  pistol: { name: "Pistolet moyen", type: "medPistol", skill: "Handgun", damage: "2d6", magazine: 12, ammo: "medPistol", rof: 2 },
-  shotgun: { name: "Fusil à pompe", type: "shotgun", skill: "Shoulder Arms", damage: "5d6", magazine: 4, ammo: "shotgunSlug", rof: 1 }
-};
+const weapons = GANG_WEAPONS;
 const roles = {
   rook: { stats: [5,8,7,5,7,7,6,6,7,4], role: "Solo", weapon: "rifle", sp: 11, implant: "Bras cybernétique", cyberware: "Cyberarm",
     skills: { "Shoulder Arms": 6, Handgun: 4, Evasion: 6, Athletics: 4, Perception: 4, Brawling: 4, Tactics: 6, Concentration: 6 } },
@@ -66,20 +61,69 @@ function actorItems(profile, coreSkills, roleDocs, cyberDocs) {
   if (!profile.weapon) return items;
 
   const weapon = weapons[profile.weapon];
-  const ammoId = foundry.utils.randomID();
+  const isMelee = Boolean(weapon.melee);
+  if (!isMelee) {
+    const ammoId = foundry.utils.randomID();
+    items.push({
+      _id: ammoId, name: "Munition standard · " + weapon.name, type: "ammo",
+      system: { amount: weapon.magazine * 2, variety: weapon.ammo }
+    }, {
+      name: weapon.name, type: "weapon",
+      flags: {
+        [ID]: {
+          primary: true,
+          smart: Boolean(weapon.smart),
+          ignoreArmorPercent: weapon.ignoreArmorPercent ?? 0,
+          quality: weapon.quality ?? "standard"
+        }
+      },
+      system: {
+        equipped: "equipped", isRanged: true, weaponType: weapon.type,
+        weaponSkill: skillName(weapon.skill), damage: weapon.damage, rof: weapon.rof, dvTable: weaponTable(weapon.type),
+        quality: weapon.quality ?? "standard",
+        fireModes: { autoFire: weapon.auto ?? 0, suppressiveFire: Boolean(weapon.auto) },
+        magazine: { value: weapon.magazine, max: weapon.magazine },
+        ammoVariety: [weapon.ammo], installedItems: { allowedTypes: ["ammo", "itemUpgrade"], list: [ammoId] }
+      }
+    });
+  } else {
+    items.push({
+      name: weapon.name, type: "weapon",
+      flags: {
+        [ID]: {
+          primary: true,
+          melee: true,
+          ignoreArmorPercent: weapon.ignoreArmorPercent ?? 0,
+          quality: weapon.quality ?? "standard"
+        }
+      },
+      system: {
+        equipped: "equipped", isRanged: false, weaponType: weapon.type,
+        weaponSkill: skillName(weapon.skill), damage: weapon.damage, rof: weapon.rof ?? 2,
+        quality: weapon.quality ?? "standard"
+      }
+    });
+  }
+  const meleeWeapon = profile.meleeWeapon ? weapons[profile.meleeWeapon] : null;
+  if (meleeWeapon) {
+    items.push({
+      name: meleeWeapon.name, type: "weapon",
+      flags: {
+        [ID]: {
+          melee: true,
+          implant: Boolean(meleeWeapon.implant),
+          ignoreArmorPercent: meleeWeapon.ignoreArmorPercent ?? 0,
+          quality: meleeWeapon.quality ?? "standard"
+        }
+      },
+      system: {
+        equipped: "equipped", isRanged: false, weaponType: meleeWeapon.type,
+        weaponSkill: skillName(meleeWeapon.skill), damage: meleeWeapon.damage, rof: meleeWeapon.rof ?? 2,
+        quality: meleeWeapon.quality ?? "standard"
+      }
+    });
+  }
   items.push({
-    _id: ammoId, name: "Munition standard · " + weapon.name, type: "ammo",
-    system: { amount: weapon.magazine * 2, variety: weapon.ammo }
-  }, {
-    name: weapon.name, type: "weapon", flags: { [ID]: { primary: true } },
-    system: {
-      equipped: "equipped", isRanged: true, weaponType: weapon.type,
-      weaponSkill: skillName(weapon.skill), damage: weapon.damage, rof: weapon.rof, dvTable: weaponTable(weapon.type),
-      fireModes: { autoFire: weapon.auto ?? 0, suppressiveFire: Boolean(weapon.auto) },
-      magazine: { value: weapon.magazine, max: weapon.magazine },
-      ammoVariety: [weapon.ammo], installedItems: { allowedTypes: ["ammo", "itemUpgrade"], list: [ammoId] }
-    }
-  }, {
     name: profile.sp === 11 ? "Light Armorjack" : profile.sp === 7 ? "Kevlar" : "Leather",
     type: "armor", system: { equipped: "equipped", bodyLocation: { sp: profile.sp } }
   });
@@ -93,8 +137,18 @@ export async function roster(tactical, contract) {
       bio:"Défense automatique du point d’extraction." }] : []),
     ...tactical.team.map(unit => ({ key: unit.id, name: unit.name, type: "character", portrait: unit.id,
       profile: roles[unit.id], bio: unit.bio })),
-    ...tactical.enemies.map((unit, i) => ({ key: unit.id, name: unit.name, type: "mook", portrait: i < 2 ? "hostile" : "security",
-      profile: threats[i % threats.length], bio: "Opposition de terrain." })),
+    ...tactical.enemies.map((unit, i) => {
+      const archetype = unit.profileId ? enemyProfileById(unit.profileId) : null;
+      return {
+        key: unit.profileId ? "enemy-" + unit.profileId : unit.id,
+        name: archetype?.name ?? unit.name,
+        type: "mook",
+        portrait: i < 2 ? "hostile" : "security",
+        sprite: archetype ? gangSprite(unit) : null,
+        profile: archetype ?? threats[i % threats.length],
+        bio: archetype?.bio ?? "Opposition de terrain."
+      };
+    }),
     { key: "client-" + contract.id, name: contract.client, type: "mook", portrait: "client",
       profile: civilian, bio: contract.details }
   ];
@@ -108,7 +162,7 @@ export async function roster(tactical, contract) {
       utils.GetCoreSkills(), game.packs.get(game.system.id + ".core_roles")?.getDocuments() ?? [],
       game.packs.get(game.system.id + ".core_cyberware")?.getDocuments() ?? []
     ]);
-    const created = await CONFIG.Actor.documentClass.createDocuments(missing.map(({ key, name, type, portrait, profile, bio }) => {
+    const created = await CONFIG.Actor.documentClass.createDocuments(missing.map(({ key, name, type, portrait, sprite, profile, bio }) => {
       const stats = Object.fromEntries(statNames.map((stat, i) => [stat, { value: profile.stats[i] }]));
       stats.luck.max = stats.luck.value;
       stats.emp.max = stats.emp.value;
@@ -116,7 +170,8 @@ export async function roster(tactical, contract) {
       const humanity = stats.emp.value * 10;
       const image = key === "navi" ? "systems/trauma-team/solo/assets/navi-secours.png"
         : key.startsWith("client-") ? clientPortrait(contract)
-        : type === "character" ? crewPortrait(key) : asset(portrait);
+        : type === "character" ? crewPortrait(key)
+        : sprite || asset(portrait);
       return {
         name, type, folder: folder.id, img: image, items: actorItems(profile, skills, roleDocs, cyberDocs),
         flags: { [ID]: { roster: key } },
@@ -136,7 +191,21 @@ export async function roster(tactical, contract) {
       await actor.update({ name: entry.name, "system.information.alias": entry.name, "system.information.description": entry.bio });
     }
     const weapon = actor.itemTypes.weapon.find(item => item.getFlag(ID, "primary"));
-    await alignWeaponTable(weapon);
+    const spec = entry.profile?.weapon ? weapons[entry.profile.weapon] : null;
+    if (weapon && spec && !spec.melee) {
+      const updates = {};
+      const table = weaponTable(spec.type);
+      if (weapon.system.weaponType !== spec.type) updates["system.weaponType"] = spec.type;
+      if (table && weapon.system.dvTable !== table) updates["system.dvTable"] = table;
+      if (weapon.system.quality !== (spec.quality ?? "standard")) updates["system.quality"] = spec.quality ?? "standard";
+      const flags = weapon.flags?.[ID] ?? {};
+      if (Boolean(flags.smart) !== Boolean(spec.smart)) updates[`flags.${ID}.smart`] = Boolean(spec.smart);
+      if ((flags.quality ?? "standard") !== (spec.quality ?? "standard")) updates[`flags.${ID}.quality`] = spec.quality ?? "standard";
+      if ((flags.ignoreArmorPercent ?? 0) !== (spec.ignoreArmorPercent ?? 0)) updates[`flags.${ID}.ignoreArmorPercent`] = spec.ignoreArmorPercent ?? 0;
+      if (Object.keys(updates).length) await weapon.update(updates);
+    } else {
+      await alignWeaponTable(weapon);
+    }
     if (/^systems\/trauma-team\/solo\/assets\/(?:rook|suture|echo|hostile|client)\.png$/.test(actor.img)) {
       await actor.update({ img: asset(entry.portrait), "prototypeToken.texture.src": asset(entry.portrait) });
     }
@@ -149,23 +218,42 @@ export async function alignWeaponTable(weapon) {
   if (name && weapon.system.dvTable !== name) await weapon.update({ "system.dvTable": name });
 }
 
+const MELEE_TYPES = new Set(["lightMelee", "medMelee", "heavyMelee", "veryHeavyMelee", "unarmed", "brawling"]);
+
+export function isMeleeWeapon(item) {
+  if (!item) return false;
+  return item.system?.isRanged === false || Boolean(item.flags?.[ID]?.melee) || MELEE_TYPES.has(item.system?.weaponType);
+}
+
+export function meleeWeaponOf(actor) {
+  return actor?.itemTypes?.weapon?.find(item => item.system.equipped === "equipped" && isMeleeWeapon(item));
+}
+
 export function weaponOf(actor) {
-  const weapons = actor.itemTypes.weapon.filter(item => item.system.isRanged && item.system.equipped === "equipped");
+  const weapons = actor.itemTypes.weapon.filter(item => item.system.equipped === "equipped");
   return weapons.find(item => item.id === actor.system.externalData.currentWeapon?.id)
-    ?? weapons.find(item => item.getFlag(ID, "primary")) ?? weapons[0];
+    ?? weapons.find(item => item.getFlag(ID, "primary"))
+    ?? weapons.find(item => item.system.isRanged)
+    ?? weapons[0];
 }
 
 export function readSheet(unit, actor) {
   const weapon = weaponOf(actor);
+  const melee = isMeleeWeapon(weapon);
   unit.hp = Math.max(0, health(actor).value);
   unit.maxHp = health(actor).max;
   unit.move = Math.max(1, actor.getStat("move") + actor.getArmorPenaltyMods("move") + (unit.kit?.bonus.move??0));
   unit.ref = actor.getStat("ref");
+  unit.will = actor.getStat("will");
   unit.rof = shotCapacity(weapon?.system.rof);
   unit.weapon = weapon?.name ?? "Sans arme équipée";
-  unit.ammo = weapon?.system.magazine.value ?? 0;
-  unit.maxAmmo = weapon ? unit.ammo + weapon.getUpgradedMagazine() : 0;
-  unit.reserve = weapon?.getInstalledItems("ammo")[0]?.system.amount ?? 0;
+  unit.melee = melee;
+  const burst = !melee && (weapon?.system.fireModes?.autoFire > 0 ||
+    ["assaultRifle", "smg", "heavySmg"].includes(weapon?.system.weaponType));
+  unit.ammo = melee ? 0 : (weapon?.system.magazine.value ?? 0);
+  unit.minAmmo = melee ? 0 : (burst ? 10 : 1);
+  unit.maxAmmo = !melee && weapon ? unit.ammo + weapon.getUpgradedMagazine() : 0;
+  unit.reserve = melee ? 0 : (weapon?.getInstalledItems("ammo")[0]?.system.amount ?? 0);
 }
 
 export async function reloadWeapon(actor) {
@@ -209,14 +297,16 @@ async function rollCPR(test, silent) {
   test._computeResult();
 }
 
-export async function buildAttack(source, victim, meters, aimed, silent = false, targetEnemy = false, kit, cover = 0, penalty = 0, accuracy = 0) {
+export async function buildAttack(source, victim, meters, aimed, silent = false, targetEnemy = false, kit, cover = 0, penalty = 0, accuracy = 0, preferMelee = false) {
   const actor = source.actor;
-  const item = weaponOf(actor);
-  if (!item?.system.magazine.value) return null;
+  const item = (preferMelee && meleeWeaponOf(actor)) || weaponOf(actor);
+  const melee = isMeleeWeapon(item);
+  if (!item || (!melee && !item.system.magazine.value)) return null;
   const attackType = aimed ? "aimed" : "single";
-  const burst = item.system.fireModes?.autoFire > 0 ||
-    ["assaultRifle", "smg", "heavySmg"].includes(item.system.weaponType);
-  let dv = standardDV(item.system.weaponType, meters);
+  const burst = !melee && (item.system.fireModes?.autoFire > 0 ||
+    ["assaultRifle", "smg", "heavySmg"].includes(item.system.weaponType));
+  if (!melee && burst && !kit?.gun && item.system.magazine.value < 10) return null;
+  let dv = melee ? 10 : standardDV(item.system.weaponType, meters);
   if (dv === null) return null;
   if (dv === undefined) {
     const utils = await systemUtils();
@@ -226,16 +316,20 @@ export async function buildAttack(source, victim, meters, aimed, silent = false,
   }
   if (!Number.isFinite(dv)) throw new Error("Table de difficulté introuvable pour « " + item.name + " ».");
   let defense = dv;
-  if (victim.actor.getStat("ref") >= 8) {
-    const skill = findSkill(victim.actor, ["Evasion", "Esquive"]);
+  if (melee || victim.actor.getStat("ref") >= 8) {
+    const skill = findSkill(victim.actor, melee ? ["Evasion", "Esquive", "Brawling", "Bagarre"] : ["Evasion", "Esquive"]);
     const roll = skill?.createRoll("skill", victim.actor);
     if (roll) { await rollCPR(roll, silent || targetEnemy); defense = Math.max(dv, roll.resultTotal); }
   }
-  defense += cover;
+  if (!melee) defense += cover;
   const attack = item.createRoll(aimed ? "aimed" : "attack", actor);
+  if (!attack) return null;
   await rollCPR(attack, silent);
+  const itemFlags = item.flags?.[ID] ?? {};
+  const quality = kit?.gun?.quality ?? itemFlags.quality ?? item.system?.quality;
   const total = attack.resultTotal + accuracy - penalty + (aimed ? kit?.bonus.aim??0 : 0)
-    + Math.max(kit?.bonus.hit??0,kit?.mode==="Smart"?1:0) + (kit?.gun?.quality==="excellent"?1:0);
+    + Math.max(kit?.bonus.hit??0, (kit?.mode==="Smart" || itemFlags.smart)?1:0)
+    + (quality === "excellent" ? 1 : 0);
   const hit = total > defense;
   let damage;
   if (hit) {
@@ -243,10 +337,11 @@ export async function buildAttack(source, victim, meters, aimed, silent = false,
     Hooks.callAll("cprCombatAutomation.configureDamage", options);
     const roll = item.createRoll("damage", actor, { targetTokenUuid: victim.uuid, damageType: aimed ? "aimed" : "damage", ignoreForcedAutofire: options.useWeaponDamage });
     prepareDamage({
-      roll, attackType, margin: total - defense, dvMargin: total - dv - cover,
+      roll, attackType, margin: total - defense, dvMargin: total - dv - (melee ? 0 : cover),
       skillRank: actor.getSkillLevel(item.system.weaponSkill), useWeaponDamage: options.useWeaponDamage
     });
-    if (kit?.gun?.en==="Constitutional Arms Unity" && aimed) roll.formula="4d6";
+    if (aimed && kit?.gun?.aimedDamage) roll.formula=kit.gun.aimedDamage;
+    else if (aimed && kit?.gun?.en==="Constitutional Arms Unity") roll.formula="4d6"; // Mission sauvegardée avant le rééquilibrage.
     if (kit?.gun?.cost===3 && item.system.magazine.value<3) roll.formula=kit.gun.type==="smg"?"2d6":"4d6";
     addMarginDice(roll, total - defense);
     await rollCPR(roll, silent);
@@ -261,14 +356,18 @@ export async function buildAttack(source, victim, meters, aimed, silent = false,
   if (damage) {
     if (kit?.mode==="Power" && damage.isCritical) damage.bonus+=5;
     if (kit?.mode==="Tech" && aimed) damage.ignoreArmorPercent=50;
+    else if (itemFlags.ignoreArmorPercent) damage.ignoreArmorPercent=Math.max(damage.ignoreArmorPercent ?? 0, itemFlags.ignoreArmorPercent);
     if (kit?.gun?.ignore) damage.ignoreBelowSP=kit.gun.ignore;
     if (kit?.ammo) damage.ablation=kit.ammo.ablation;
     if (kit?.gun?.en==="Stun Gun" || kit?.ammo?.type==="rubber") {
       Object.assign(damage,{lethal:false,ablation:0,isCritical:false,bonus:0});
     }
   }
-  await item.update({ [MAG]: Math.max(0,item.system.magazine.value - (kit?.gun?.cost??1)) });
-  return { attackType, attack: total, defense, cover, penalty, damage, burst };
+  if (!melee) {
+    const ammoCost = burst ? 10 : (kit?.gun?.cost ?? 1);
+    await item.update({ [MAG]: Math.max(0, item.system.magazine.value - ammoCost) });
+  }
+  return { attackType, attack: total, defense, cover: melee ? 0 : cover, penalty, damage, burst, melee };
 }
 
 async function addCriticalInjury(actor, location) {

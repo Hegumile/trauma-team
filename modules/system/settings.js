@@ -80,7 +80,7 @@ const registerSystemSettings = () => {
     scope: "world",
     config: true,
     type: Boolean,
-    default: game.world?.id === "cyberpunk-universe",
+    default: true,
     requiresReload: true,
   });
 
@@ -90,7 +90,7 @@ const registerSystemSettings = () => {
     scope: "world",
     config: true,
     type: Boolean,
-    default: game.world?.id === "cyberpunk-universe",
+    default: true,
   });
 
   // Select Compendia to use for Criticals/DV/Netarch rolltables

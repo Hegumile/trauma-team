@@ -198,8 +198,23 @@ const Loadable = function Loadable() {
   };
 
   /**
-   * Figure out how many bullets to consume given a roll. Autofire and Suppressive
-   * fire are 10 says the rules, it's 1 otherwise.
+   * Returns true if this ranged weapon is an automatic weapon.
+   *
+   * @returns {Boolean}
+   */
+  this.isAutoWeapon = function isAutoWeapon() {
+    return (
+      this.system.isRanged &&
+      (this.system.fireModes?.autoFire > 0 ||
+        this.system.weaponType === "smg" ||
+        this.system.weaponType === "heavySmg" ||
+        this.system.weaponType === "assaultRifle")
+    );
+  };
+
+  /**
+   * Figure out how many bullets to consume given a roll. Autofire, Suppressive
+   * fire, and any shot fired from an automatic weapon consume 10 bullets; it's 1 otherwise.
    *
    * @param {CPRRoll} cprRoll - a roll (presumably an attack roll)
    * @returns {Number} how many bullets to consume given the roll
@@ -208,7 +223,8 @@ const Loadable = function Loadable() {
     let bulletCount = 1;
     if (
       cprRoll instanceof CPRRolls.CPRAutofireRoll ||
-      cprRoll instanceof CPRRolls.CPRSuppressiveFireRoll
+      cprRoll instanceof CPRRolls.CPRSuppressiveFireRoll ||
+      this.isAutoWeapon()
     ) {
       bulletCount = 10;
     }

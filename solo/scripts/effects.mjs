@@ -215,6 +215,48 @@ export function tracer(from, target, hit, burst, playShot) {
   }, true);
 }
 
+export function meleeSlash(from, target, hit, playHit) {
+  let resultShown = false;
+  let sounded = false;
+  const dx = target.x - from.x;
+  const dy = target.y - from.y;
+  const baseAngle = Math.atan2(dy, dx);
+  const reach = Math.min(Math.hypot(dx, dy) || 48, 72);
+  const impactX = from.x + Math.cos(baseAngle) * reach * 0.9;
+  const impactY = from.y + Math.sin(baseAngle) * reach * 0.9;
+  return flash((g, elapsed) => {
+    const duration = 260;
+    const phase = elapsed / duration;
+    if (!sounded && phase >= 0.25) {
+      sounded = true;
+      playHit?.();
+    }
+    if (g && !resultShown && phase >= 0.35) {
+      resultShown = true;
+      showAttackResult(target, hit ? "HIT" : "MISS");
+    }
+    if (phase >= 1) return false;
+    if (!g) return true;
+    const alpha = Math.max(0, 1 - Math.max(0, phase - 0.3) / 0.7);
+    const sweep = 1.1;
+    const startAngle = baseAngle - sweep + phase * sweep * 1.4;
+    const endAngle = startAngle + Math.min(1.15, phase * 2.8);
+    const cx = from.x + Math.cos(baseAngle) * (reach * 0.35);
+    const cy = from.y + Math.sin(baseAngle) * (reach * 0.35);
+    const radius = reach * 0.68;
+    g.lineStyle(8, 0xff532e, alpha * 0.45)
+      .arc(cx, cy, radius, startAngle, endAngle);
+    g.lineStyle(2.5, 0xfff0c2, alpha)
+      .arc(cx, cy, radius, startAngle, endAngle);
+    if (hit && phase >= 0.3 && phase < 0.85) {
+      const spark = 1 - (phase - 0.3) / 0.55;
+      g.lineStyle(0).beginFill(0xffd28a, spark * 0.85)
+        .drawCircle(impactX, impactY, 6 + (1 - spark) * 14).endFill();
+    }
+    return true;
+  }, true);
+}
+
 export function wound(target) {
   flash((g, elapsed) => {
     const phase = elapsed / 490;

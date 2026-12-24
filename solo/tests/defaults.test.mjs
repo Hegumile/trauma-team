@@ -27,8 +27,16 @@ test("Chaque priorité conserve ses valeurs d’origine et ses propres réglages
   });
   const original=[["Argent",4,650,44],["Or",6,1100,40],["Platine",8,1800,36]];
   assert.deepEqual(values({}),original);
-  const library={defaultsByTier:{Or:{reward:750,threats:6,roundLimit:12,applyRandom:true},
-    Platine:{reward:2500,applyRandom:false}}};
+  const library={defaultsByTier:{Or:{reward:750,threats:6,roundLimit:12,successNode:"merci",failureNode:"perte",applyRandom:true},
+    Platine:{reward:2500,successNode:"merci-platine",failureNode:"perte-platine",applyRandom:false}}};
   assert.deepEqual(values(library),[original[0],["Or",6,750,12],["Platine",8,2500,36]]);
   assert.deepEqual([0,0.5,0.9].map(n=>randomMission(library,()=>n).reward),[650,750,1800]);
+  const orMission = randomMission(library,()=>0.5);
+  assert.equal(orMission.successNode,"merci");
+  assert.equal(orMission.failureNode,"perte");
+  assert.equal(randomMission(library,()=>0).successNode,undefined);
+  assert.equal(randomMission(library,()=>0.9).failureNode,undefined);
+  const orContract = newContract(library,"test",2);
+  assert.equal(orContract.successNode,"merci");
+  assert.equal(orContract.failureNode,"perte");
 });

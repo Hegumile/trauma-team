@@ -12,11 +12,15 @@ import SystemUtils from "../../utils/cpr-systemUtils.js";
 const Attackable = function Attackable() {
   this.requiresAutofire = function requiresAutofire() {
     return game.settings.get(game.system.id, "forceAutofire") &&
-      this.system.isRanged && this.system.fireModes?.autoFire > 0;
+      this.system.isRanged &&
+      (this.system.fireModes?.autoFire > 0 ||
+        this.system.weaponType === "smg" ||
+        this.system.weaponType === "heavySmg" ||
+        this.system.weaponType === "assaultRifle");
   };
 
   this.usesFullAutofireBurst = function usesFullAutofireBurst() {
-    return game.world?.id === "cyberpunk-universe" || this.requiresAutofire();
+    return this.requiresAutofire();
   };
 
   this.resolveFireMode = function resolveFireMode(type) {

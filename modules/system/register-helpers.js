@@ -444,6 +444,32 @@ export default function registerHandlebarsHelpers() {
   );
 
   /**
+   * Format remaining reserve ammo and number of magazines for a loaded weapon,
+   * e.g. "50/3" for 50 bullets spread across 3 magazines.
+   */
+  Handlebars.registerHelper("cprReserveAmmoDisplay", (weapon) => {
+    const ammo = weapon?.system?.loadedAmmo;
+    if (!ammo) return "";
+    const reserve = Math.max(0, Number(ammo.system?.amount ?? 0));
+    const baseMax = Number(weapon.system?.magazine?.max ?? 0);
+    let magMax = baseMax;
+    if (
+      SystemUtils.hasMixin(weapon.type, "upgradable") &&
+      weapon.system?.isUpgraded
+    ) {
+      const upgradeData = weapon.getTotalUpgradeValues("magazine");
+      if (upgradeData.value !== "" && upgradeData.value !== 0) {
+        magMax =
+          upgradeData.type === "override"
+            ? Number(upgradeData.value)
+            : baseMax + Number(upgradeData.value);
+      }
+    }
+    const mags = reserve > 0 && magMax > 0 ? Math.ceil(reserve / magMax) : 0;
+    return `${reserve}/${mags}`;
+  });
+
+  /**
    * Return a system setting value given the name
    */
   Handlebars.registerHelper("cprSystemConfig", (settingName) =>

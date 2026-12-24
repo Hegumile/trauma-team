@@ -51,7 +51,7 @@ export function armoryView(app) {
       el("small",{},users.length===6?"Dotation commune":users.length?users.join(" · "):"Ancienne dotation"),
       el("h2",{},r.name),el("h3",{},"En extraction"),el("p",{},summary(r)));
     if(r.gun) detail.append(note(line("Chargeur de "+r.mag,r.cost>1&&r.cost+" balles par tir",modes[r.mode],
-      r.en==="Constitutional Arms Unity"&&"4d6 en tir visé")));
+      r.aimedDamage&&r.aimedDamage+" en tir visé")));
     if(!owned) {
       detail.append(note(comparison(r,kit,base,unit)));
       if(replacing.length) detail.append(note("Retour en réserve · "+replacing.map(x=>x.name).join(", ")));

@@ -122,7 +122,7 @@ export class OperationEditor {
           this.render();
         })],
         el("fieldset",{},el("legend",{},"Mode didacticiel par phase"),
-          el("div",{className:"lr-row"},Object.entries({dispatch:"Dispatch",flight:"Pilotage",tactical:"Tactique",care:"Soins",report:"Débriefing"})
+          el("div",{className:"lr-row"},Object.entries({dispatch:"Dispatch",flight:"Préparation",tactical:"Tactique",care:"Soins",report:"Débriefing"})
             .map(([stage,label])=>tutorialOption(contract,stage,label)))),
         editingDefaults ? null : button("Créer un contrat",()=>{
           this.contract=newContract(this.library,id("mission"));
@@ -146,10 +146,9 @@ export class OperationEditor {
             if (value) contract.roundLimit = Number(value);
             else delete contract.roundLimit;
           }, { type: "number", min: 1, max: 90, placeholder: String(missionRoundLimit({difficulty:difficulty(contract)})) }),
-          editingDefaults ? null : [
-          choice("Plan d’exploration",contract.planId,[["","Génération procédurale"],...options(plans)],value=>{contract.planId=value;}),
+          editingDefaults ? null : choice("Plan d’exploration",contract.planId,[["","Génération procédurale"],...options(plans)],value=>{contract.planId=value;}),
           choice("Scène après réussite",contract.successNode,nodes,value=>{contract.successNode=value;}),
-          choice("Scène après échec",contract.failureNode,nodes,value=>{contract.failureNode=value;})],
+          choice("Scène après échec",contract.failureNode,nodes,value=>{contract.failureNode=value;}),
           field("Alertes médicales séparées par une virgule",contract.triage.join(", "),value=>{
             contract.triage=value.split(",").map(key=>key.trim().toLowerCase()).filter(Boolean);
           })
@@ -165,13 +164,13 @@ export class OperationEditor {
               throw Error("Fixe une réserve de 1 à 90 tours.");
             }
             if(contract.triage.length<1 || contract.triage.length>8 || contract.triage.some(key=>!cues.includes(key)))throw Error("Choisis 1 à 8 alertes médicales valides.");
+            if([contract.successNode,contract.failureNode].some(node=>node && !nodes.some(([key])=>key===node)))throw Error("Une scène de récit est introuvable.");
             if(editingDefaults){
               data.defaultsByTier ??= {};
               data.defaultsByTier[contract.priority]=clone({...contract,roundLimit:contract.roundLimit??null});
               return;
             }
             if(contract.planId && !plans.some(plan=>plan.id===contract.planId))throw Error("Ce plan n’est plus disponible.");
-            if([contract.successNode,contract.failureNode].some(node=>node && !nodes.some(([key])=>key===node)))throw Error("Une scène de récit est introuvable.");
             const saved = clone(contract);
             delete saved.turnSeconds;
             delete saved.title;

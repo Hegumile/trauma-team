@@ -1,82 +1,185 @@
 import { button, element as el } from "./editor.mjs";
-import { COVER, COVER_PENALTY, victimFee } from "./game.mjs";
 import { instruments } from "./medical-station.mjs";
+import { guideTurn } from "./tactical-guide.mjs";
 
-const guides = {
-  novel: [
-    ["Lire la scène", "Lis la réplique sous le nom du personnage. Clique sur un mot souligné en bleu pour consulter sa définition."],
-    ["Retrouver un terme", "Ouvre « Lexique » et saisis un mot dans la barre de recherche. Clique sur « Fermer » pour revenir à la conversation."],
-    ["Répondre", "Clique sur une réponse ou sélectionne-la avec Tab puis Entrée. Ton choix peut modifier la suite du récit ou lancer une mission."]
-  ],
-  dispatch: [
-    ["Comparer les contrats", "Vérifie la prime, le nombre d’hostiles et le délai pour stabiliser ou évacuer le client. Si plusieurs missions sont disponibles, utilise la carte ou la liste des contrats."],
-    ["Composer l’équipe", "Sélectionne trois agents. Pour en remplacer un, clique d’abord sur sa fiche pour libérer une place. Emmène Suture ou Patch pour identifier les victimes."],
-    ["Soigner les blessés", "Les blessures persistent entre les sorties. À 0 PV, un agent ne peut plus partir. « Soins complets » lui rend tous ses PV pour 100 €$."],
-    ["Surveiller l’humanité", "Chaque agent commence à 50/60. Au dispatch, sélectionne un agent puis achète du bêtahalopéridol sur sa fiche pour regagner 2d6 points, jusqu’à 60. Les décisions de soin peuvent faire gagner ou perdre 1d6 à chacun des trois agents. À zéro, l’agent démissionne en fin de sortie. Son équipement revient en réserve sans remboursement."],
-    ["Préparer le départ", "Ouvre « Armurerie · Dotations » pour équiper tes agents. Tu peux y consulter un didacticiel dédié. De retour au dispatch, clique sur « Accepter la mission »."]
-  ],
-  armory: [
-    ["Comparer les dotations", "Choisis un agent puis un article. Consulte ses effets en extraction et compare-les à la dotation actuelle. Vérifie notamment la protection de la tête et du corps, la mobilité et la vision."],
-    ["Équiper un agent", "Clique sur « Attribuer » pour utiliser un exemplaire en réserve ou sur « Acheter » pour le payer et l’équiper. Avant de valider, vérifie les articles qui retourneront en réserve."],
-    ["Transférer du matériel", "Dans « Dotation », clique sur l’article puis sur « Remettre en réserve ». Sélectionne ensuite un agent compatible pour lui attribuer l’article. Clique sur « ← Dispatch » pour retrouver le contrat."]
-  ],
-  flight: [
-    ["Tenir jusqu’à l’arrivée", "Ajuste les réglages dans « Paramètres », puis clique sur « Prendre les commandes ». Garde au moins un point de coque jusqu’à la fin du compte à rebours."],
-    ["Piloter la Navi", "Utilise les flèches ou ZQSD. À la souris ou au toucher, vise une destination et fais glisser pour corriger ta trajectoire. Relâche les touches un peu à l’avance pour compenser l’inertie."],
-    ["Éviter le trafic", "Regarde le nez des appareils pour prévoir leur trajectoire. Les cargos sont lents et les petits drones très rapides. Chaque collision retire un point de coque sur cinq et dégrade l’état du client."],
-    ["Faire une pause", "Ouvre « Paramètres » pour suspendre le vol et ajuster les réglages. Clique sur « Reprendre le vol » quand tu es prêt. Le didacticiel suspend aussi le vol."]
-  ],
-  cover: [
-    ["Manœuvrer devant un obstacle", "En mode déplacement, sélectionne un seul agent et clique sur un obstacle adjacent en ligne droite. Pour une action, Echo et Kite passent de l’autre côté. Rook et Fuse repoussent l’obstacle d’une case. La case derrière doit être libre."],
-    ["Se mettre à couvert", "Sélectionne un seul agent à côté d’un obstacle. Clique sur « Se mettre à couvert » au-dessus de l’obstacle pour dépenser une action. Le bouton − replie le panneau. Clique sur le petit bouclier pour le rouvrir. Le bouclier sur le pion confirme la protection."],
-    ["Vérifier l’angle", `Tu gagnes +${COVER} en défense si le tir traverse un obstacle adjacent. Consulte la liste des tireurs face auxquels tu es protégé. Une cible orange profite elle aussi du couvert contre ton tir.`],
-    ["Contourner ou sortir", `Change d’angle pour contourner le couvert adverse. Rester à couvert est gratuit, mais tu subis −${COVER_PENALTY} en précision. « Sortir du couvert » est gratuit. Tout déplacement annule la protection.`]
-  ],
-  tactical: [
-    ["Explorer la carte", "Zoome avec la molette, déplace la caméra avec ZQSD ou en approchant le pointeur des bords et appuie sur Début pour recentrer la vue. Surveille le nombre de tours avant la mort du client."],
-    ["Déplacer un agent", "En exploration, clique sur un pion ou un nom, ou appuie sur 1, 2 ou 3. Appuie sur M puis clique sur une case bleue. Une fois tes déplacements terminés, clique sur « Fin du tour d’équipe »."],
-    ["Avancer en groupe", "Hors combat, maintiens le bouton gauche et trace un rectangle autour des agents à déplacer. Relâche le bouton puis clique sur une case bleue pour avancer ensemble."],
-    ["Tirer ou recharger", "Au tour de ton agent, appuie sur T puis clique sur une cible rose. Vérifie les tirs restants. « Tir à la tête » permet un seul tir. Recharger avec R consomme toute l’action. Termine avec « Fin du tour »."],
-    ["Utiliser le couvert", `Sélectionne un seul agent à côté d’un obstacle et clique sur « Se mettre à couvert » au-dessus de l’obstacle. Pour une action, tu gagnes +${COVER} en défense dans l’axe du couvert et subis −${COVER_PENALTY} en précision. Une cible orange est protégée contre ton tir.`],
-    ["Échapper à une grenade", "Si une zone rouge apparaît, lis le nom du lanceur dans l’alerte. Fais sortir les agents menacés de la zone avant le prochain tour de cet ennemi, même s’ils sont à couvert."],
-    ["Identifier les victimes", "Approche Suture ou Patch à une case de la victime avec son action disponible et clique sur « Identifier ». Ce médecin doit immédiatement choisir de stabiliser ou non la victime. Elle révèle si tu as trouvé le client et si la victime est assurée."],
-    ["Décider des soins", `Chaque décision coûte une action. Stabiliser une personne assurée est gratuit. Sans assurance, les soins coûtent ${victimFee} €$ et rapportent 1d6 d’humanité par agent. Refuser les soins fait perdre 1d6 par agent et coûte ${victimFee} €$ si la victime est assurée.`],
-    ["Stabiliser le client", "Place un médecin près du client identifié et clique sur « Stabiliser avec… ». Chaque tentative coûte une action. Une réussite arrête le compte à rebours et restaure une partie de l’intégrité du client."],
-    ["Prendre le client", `Avec un agent à proximité, dépense une action pour prendre le client. Après un échec, un médecin doit réessayer ou refuser les soins avant le transport. Le refus est définitif et coûte ${victimFee} €$ et 1d6 d’humanité par agent. Prévois le retour, car chaque case coûte au porteur deux points de déplacement.`],
-    ["Évacuer", "Place le porteur au contact de la Navi, même en diagonale, puis clique sur « Embarquer le client ». Si le client est stabilisé et tous les hostiles neutralisés, le porteur peut lancer « Extraction » depuis sa position."]
-  ],
-  care: [
-    ["Armer le moniteur", "Clique sur « Armer le moniteur » et attends l’alerte. Dès qu’elle apparaît, clique sur le module correspondant ou appuie sur son numéro. Ouvrir le didacticiel suspend le chronomètre."],
-    ["Reconnaître les alertes", instruments.map(({cue, name}, i) => `${cue} → ${i + 1} (${name})`).join(". ") + "."],
-    ["Synchroniser le geste", "En mode automatique, il suffit de choisir le bon module. En mode manuel, suis le repère vert et appuie sur Espace ou clique sur l’écran du module au signal « MAINTENANT »."],
-    ["Maintenir le client en vie", "Une erreur ou un retard réduit l’intégrité vitale. Après chaque geste, vérifie le résultat puis clique sur « Attendre la prochaine alerte ». Garde l’intégrité au-dessus de zéro jusqu’au transfert."]
-  ],
-  report: [
-    ["Lire le bilan", "Vérifie la cause du succès ou de l’échec, le résultat du dernier soin s’il est affiché et le versement reçu. Le solde en haut de l’écran tient aussi compte des frais engagés."],
-    ["Poursuivre la partie", "Clique sur « Reprendre le récit » pour découvrir les conséquences de la sortie. Au prochain dispatch, consulte le « Journal des sorties » et vérifie l’état des agents avant de repartir."]
-  ]
+export const radioTest = {
+  speaker: "Dispatch",
+  title: "Test radio · Entraînement",
+  text: "Ici le Dispatch. On vérifie la liaison avec la Navi avant le départ. Tu me reçois ?",
+  terms: [{term: "Navi", definition: "Véhicule aérien qui transporte l’équipe médicale et les patients."}],
+  choices: [{label: "Reçu cinq sur cinq. Terminer le test."}]
 };
 
-export function tutorialDialog(stage) {
-  const steps = guides[stage];
-  const dialog = el("dialog", { className: "lr-guide", "aria-label": "Didacticiel",
-    onkeydown: event => event.stopPropagation() });
-  const content = el("div", { "aria-live": "polite", "aria-atomic": "true" });
-  let index = 0;
-  const previous = button("Précédent", () => show(index - 1));
-  const next = button("Suivant", () => index === steps.length - 1 ? dialog.close() : show(index + 1),
-    {kind:"lr-primary", autofocus:true});
-  const skip = button("Passer", () => dialog.close());
-  function show(step) {
-    index = step;
-    const [title, body] = steps[index];
-    content.replaceChildren(el("strong", {}, "DIDACTICIEL · " + (index + 1) + " / " + steps.length),
-      el("h2", {}, title), el("p", {}, body));
-    previous.disabled = !index;
-    next.textContent = index === steps.length - 1 ? "Terminer" : "Suivant";
-    if (dialog.open && !index) next.focus();
+export function finishRadioTest(app) {
+  app.tour = null;
+  app.render();
+}
+
+export function careTutorialContract(contract) {
+  if (!contract?.tutorials?.care) return contract;
+  return {...contract, triage: instruments.map(device => device.key)};
+}
+
+// Re-evaluate the next useful action against the actual controls after each render.
+export function nextStep(app, phase, has) {
+  const tour = app.tour;
+  if (phase === "novel") {
+    if (has(".lr-lexicon[open]")) return [".lr-lexicon button", "Retrouve le dialogue", "Lis la définition, puis ferme le lexique pour revenir à la scène."];
+    if (!tour.read && has(".lr-term")) return [".lr-term", "Comprendre la réplique", "Lis la phrase, puis clique sur un mot souligné pour voir ce qu’il signifie.", "read"];
+    if (!tour.read && has(".lr-dialogue")) return [".lr-dialogue", "Lire la scène", "Lis la réplique sous le nom du personnage. Clique sur le texte pour passer aux réponses.", "read"];
+    if (has(".lr-menu .lr-primary")) return [".lr-menu .lr-primary", "À toi de répondre", "Réponds au Dispatch pour terminer le test. Dans l’histoire, tes réponses peuvent déclencher une mission."];
+    return [".lr-menu button", "Fin de la scène", "Utilise le bouton pour quitter cette scène."];
   }
-  dialog.append(content, el("div", {className:"lr-row"}, skip, previous, next));
-  show(0);
-  return dialog;
+  if (phase === "dispatch") {
+    if (app.shop) {
+      if (!tour.agent) return [".lr-arm-team button", "Consulter l’équipement", "Clique sur un portrait pour examiner la dotation. Pour modifier ton équipe, retourne au Dispatch.", "agent"];
+      if (!tour.item) return [".lr-arm-list button", "Comparer le matériel", "Clique sur un article pour voir son effet sur la protection et la mobilité de cet agent.", "item"];
+      return [".lr-arm-title button", "Terminer la préparation", "Compare les effets sur la fiche. Tu peux attribuer du matériel ou l’acheter. Clique sur « Dispatch » pour revenir au contrat."];
+    }
+    if (app.crew.length < 3 && has("[data-crew]:enabled:not(.lr-selected)"))
+      return ["[data-crew]:enabled:not(.lr-selected)", "Équipe au sol · " + app.crew.length + "/3", "Clique sur un agent disponible pour l’ajouter à ton équipe. Pense à inclure Suture ou Patch pour identifier le client."];
+    if (!tour.crewReady && app.crew.length === 3 && has("[data-crew]:enabled.lr-selected"))
+      return ["[data-crew]:enabled.lr-selected", "Choisir ton équipe au Dispatch", "Même pour la mission du didacticiel, tu peux choisir tes trois agents avant d’accepter la mission. Pour remplacer un agent, clique sur sa fiche, puis sur un agent disponible. Prévois Suture ou Patch pour identifier le client."];
+    return [".lr-contract button:enabled", "Confirmer le départ", "Vérifie la prime, les hostiles et le délai en tours. Quand ton équipe est prête, clique sur « Accepter la mission »."];
+  }
+  if (phase === "flight") return [".lr-prep-console", "Avant le feu vert", "Clique sur chaque agent pour choisir son équipement secondaire. Les pénalités sont en orange. À zéro, les trois choix sont validés."];
+  if (phase === "care") {
+    const pulse = app.carePulse;
+    if (!pulse) return [".lr-console .lr-primary", "Surveiller le client", "Vérifie l’intégrité vitale puis active le moniteur pour détecter la prochaine urgence."];
+    if (pulse.mode === "waiting") return [".lr-med-status", "Repérer l’alerte", "Observe le moniteur. Dès qu’il détectera un problème, tu devras choisir le bon module."];
+    if (pulse.mode === "timing") return [".lr-biosignal", "Synchroniser le geste", "Clique sur le signal ou appuie sur Espace quand le repère atteint la zone verte."];
+    const client = app.careTrial ?? app.run;
+    const key = (app.careTrial?.contract ?? app.contract).triage[client.care.step];
+    const i = instruments.findIndex(device => device.key === key);
+    const device = instruments[i];
+    return [".lr-device:nth-of-type(" + (i + 1) + ")", device.cue, "Chrono suspendu. Active " + device.name + " avec le bouton ou la touche " + (i + 1) + (pulse.settings.automatic ? "." : ", puis vise la zone verte avec Espace.")];
+  }
+  if (phase === "report") return [".lr-medicine .lr-primary", "Retour au récit", "Vérifie le résultat et la prime reçue, puis reprends le récit pour découvrir les conséquences de ta sortie."];
+  if (phase !== "tactical") return;
+  return guideTurn(app, has);
+}
+
+export function showTutorial(app) {
+  app.clearTutorial?.();
+  const { root, tour } = app;
+  if (!tour) return;
+  const phase = app.careTrial ? "care" : (app.screen === "preview" ? app.test : app.run).phase;
+  const step = nextStep(app, phase, selector => root.querySelector(selector));
+  if (!step) return;
+  const [selector, title, instruction, flag, cell] = step;
+  const targets = [...root.querySelectorAll(selector)];
+  if (!targets.length) return;
+  const stop = () => {
+    if (phase === "novel") return finishRadioTest(app);
+    app.tour = null;
+    app.clearTutorial();
+  };
+  const tip = el("aside", {className:"lr-coach", role:"status"},
+    button("Quitter le tuto", stop), el("strong", {}, title), el("p", {}, instruction));
+  if (selector === "[data-crew]:enabled.lr-selected") {
+    tip.append(button("Équipe prête", () => {
+      tour.crewReady = true;
+      showTutorial(app);
+    }));
+  }
+  const mask = el("div", {className:"lr-spotlight", "aria-hidden":"true"});
+  const modal = root.querySelector(".lr-lexicon[open]");
+  const context = {
+    ".lr-term": ".lr-dialogue",
+    ".lr-menu .lr-primary": ".lr-dialogue",
+    ".lr-contract button:enabled": ".lr-contract",
+    ".lr-medicine .lr-primary": ".lr-medicine article",
+    ".lr-arm-title button": ".lr-arm-detail"
+  }[selector];
+  const area = context ? [...targets, ...root.querySelectorAll(context)] : targets;
+  (modal ?? root).append(mask, tip);
+  const controller = new AbortController();
+  const options = {signal:controller.signal, capture:true};
+  if (selector === ".lr-dialogue") {
+    const text = targets[0];
+    text.tabIndex = 0;
+    text.setAttribute("role","button");
+    text.addEventListener("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      text.click();
+    }, options);
+  }
+  // Let the game finish the click (including opening a modal) before retargeting.
+  const refresh = () => setTimeout(() => {
+    if (tip.isConnected && app.tour === tour) showTutorial(app);
+  }, 0);
+  if (flag) for (const target of targets) target.addEventListener("click", () => {
+    tour[flag] = true;
+    refresh();
+  }, options);
+  modal?.addEventListener("close", refresh, options);
+  const pulse = app.carePulse;
+  if (phase === "care" && pulse?.mode === "alert") {
+    pulse.guided = (app.careTrial?.contract ?? app.contract).triage[(app.careTrial ?? app.run).care.step];
+    pulse.holdStart = performance.now();
+  }
+  const board = selector === ".lr-canvas-click";
+  const useCell = board && cell != null && typeof app.native?.cellAnchor === "function" && Boolean(app.encounter);
+  if (useCell) {
+    const bounds = targets[0].getBoundingClientRect();
+    const anchor = app.native.cellAnchor(cell, app.encounter);
+    if (bounds.width > 0 && bounds.height > 0 && (anchor.x < bounds.left + 16 || anchor.x > bounds.right - 16 || anchor.y < bounds.top + 16 || anchor.y > bounds.bottom - 16)) {
+      app.native.fit?.(app.encounter, { immediate: true, force: true });
+    }
+  }
+  if (!useCell) for (const target of targets) target.classList.add("lr-guided");
+  if (!board) targets[0].scrollIntoView({block:"nearest", inline:"nearest"});
+  let frame;
+  function place() {
+    if (!tip.isConnected) return;
+    let left, top, right, bottom;
+    if (useCell) {
+      const { x, y, size } = app.native.cellAnchor(cell, app.encounter);
+      const pad = 4, half = size / 2 + pad;
+      left = x - half;
+      top = y - half;
+      right = x + half;
+      bottom = y + half;
+    } else {
+      const rects = area.map(node => node.getBoundingClientRect());
+      left = Math.min(...rects.map(r => r.left)) - 5;
+      top = Math.min(...rects.map(r => r.top)) - 5;
+      right = Math.max(...rects.map(r => r.right)) + 5;
+      bottom = Math.max(...rects.map(r => r.bottom)) + 5;
+    }
+    const maxRight = useCell ? Math.min(innerWidth, (targets[0].getBoundingClientRect().right || innerWidth)) : innerWidth;
+    const minTop = useCell ? Math.max(8, (targets[0].getBoundingClientRect().top || 8)) : 8;
+    Object.assign(mask.style, {left:left+"px", top:top+"px", width:right-left+"px", height:bottom-top+"px"});
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = (left+right-w)/2, y = bottom+10;
+    if (y+h > innerHeight-8) {
+      if (top > h+minTop+10) y = top-h-10;
+      else {
+        x = right+w+18 < maxRight ? right+10 : left-w-10;
+        y = Math.max(minTop, top);
+      }
+    }
+    tip.style.left = Math.max(8,Math.min(maxRight-w-8,x))+"px";
+    tip.style.top = Math.max(minTop,Math.min(innerHeight-h-8,y))+"px";
+    frame = requestAnimationFrame(place);
+  }
+  app.clearTutorial = () => {
+    controller.abort();
+    if (selector === ".lr-dialogue") {
+      targets[0].removeAttribute("tabindex");
+      targets[0].removeAttribute("role");
+    }
+    cancelAnimationFrame(frame);
+
+    if (pulse?.guided) {
+      pulse.started += performance.now() - pulse.holdStart;
+      delete pulse.guided;
+    }
+    for (const target of targets) target.classList.remove("lr-guided");
+    mask.remove();
+    tip.remove();
+    app.clearTutorial = null;
+  };
+  place();
 }

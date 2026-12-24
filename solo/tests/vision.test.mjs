@@ -35,8 +35,13 @@ async function travel(frames, reduced = false) {
   const native = new NativeScene({ step() {} });
   native.scene = canvas.scene;
   let draws = 0;
+  canvas.interface = {};
+  native.actionGraphics = {
+    parent: canvas.interface, clear() { return this; },
+    lineStyle() { return this; }, beginFill() { return this; }, drawRect() { return this; }, endFill() { return this; }
+  };
   native.graphics = {
-    parent: {}, clear() { draws++; return this; },
+    parent: canvas.interface, clear() { draws++; return this; },
     beginFill() { return this; }, drawRect() { return this; }, endFill() { return this; }
   };
   await native.move(t, agent, [6, 7, 8, 9]);

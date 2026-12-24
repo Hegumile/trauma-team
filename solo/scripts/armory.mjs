@@ -50,7 +50,18 @@ const benefits = [
   [/^Targeting Scope$|^Sniping Scope$/, {aim:1}], [/^Smartgun Link$/, {hit:1}]
 ];
 export const effects = {care:"stabilisation",recovery:"intégrité après stabilisation",move:"MOUV",vision:"cases de vision",initiative:"initiative",aim:"tir visé",hit:"tir"};
+// Équilibrage de la campagne solo, sans modifier le catalogue CEMK.
+const weaponStats = new Map([
+  ["Arasaka HJSH-18 Masamune", {damage:"6d6"}],
+  ["Budget Arms Carnage", {damage:"5d6+2"}],
+  ["Rostović DB-2 Satara", {damage:"6d6"}],
+  ["Constitutional Arms Unity", {damage:"4d6", aimedDamage:"5d6"}],
+  ["Militech M-76e Omaha", {damage:"4d6"}]
+]);
 function prepare(r) {
+  const stats=weaponStats.get(r.en);
+  if(stats) r={...r,...stats,desc:stats.aimedDamage
+    ? r.desc.replace("4d6",stats.aimedDamage) : r.desc};
   const group = r.key==="weapons-branded"?"weapons":r.key;
   const gun = group==="weapons" && r.mag>0 && r.damage!=="0" && r.en!=="Dartgun";
   const slot = r.key==="gear" && /^(Radio Communicator|Agent|Scrambler|Disposable Cell)/.test(r.en)?"Communications":

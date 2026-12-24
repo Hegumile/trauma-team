@@ -2,23 +2,132 @@ import { developer, togglePlayerPreview } from "../../edition.mjs";
 import { medicalStation, instruments, updateStation } from "./medical-station.mjs";
 import { defaultsReady } from '../../standalone.mjs';
 import {
-  modes, modeFor, isMedic, nearbyVictims, identifyVictim, resolveVictim, victimFee, neighbors, obstacleAction, useObstacle,
-  CONTRACTS, CREW, buildMission, units, distance, reachable, routeTo, explorationRoutes, canExtractHere, hasContact, visibleCells, scout,
-  log, canShoot, turretTarget, canExtract, advanceEnemy, flankTarget, seekCover, throwGrenade, inBlast, adjacentCover, takeCover, coverBonus, COVER, COVER_PENALTY, newRun, pickChoice, report, triageStep, careChallenge, careDefaults, careImpulse,
+  fieldCareTargets, fieldCareCost, fieldCareGain, treatAlly,
+  modes, modeFor, isMedic, nearbyVictims, identifyVictim, resolveVictim, victimFee, neighbors, obstacleAction, useObstacle, wallCorners, point,
+  CONTRACTS, CREW, units, distance, reachable, routeTo, explorationRoutes, canExtractHere, retreatReason, canRetreat, canAbandon, hasContact, visibleCells, scout,
+  log, canShoot, canEnemyAttack, isMeleeRange, turretTarget, canExtract, advanceEnemy, fleeEnemy, flankTarget, seekCover, throwGrenade, inBlast, clientPosition, applyClientDamage, adjacentCovers, facingBetween,
+  isEnemyActive, enemyHealthStatus, isBorderCell, needsMoraleCheck, resolveMoraleCheck,
+  gangsForArea, tacticFor, selectEnemyTarget, enemyWeaponLabels, takeCover, coverBonus, COVER, COVER_PENALTY, newRun, pickChoice, report, triageStep, careChallenge, careDefaults, careImpulse,
   humanityOf, humanityStatus, maxHumanity, recordTeam, clientPortrait, crewPortrait, dialoguePortrait, missionRoundLimit, roundsRemaining, prepareMissionRounds, advanceMissionRound
 } from "./game.mjs";
-import { tutorialDialog } from "./tutorial.mjs";
+import { careTutorialContract, finishRadioTest, radioTest, showTutorial } from "./tutorial.mjs";
 import { checkForUpdate } from "./updates.mjs";
 import { available, button, CampaignEditor, element as el, validateCampaign } from "./editor.mjs";
 import { dialogueParts, discoverTerms } from "./lexicon.mjs";
-import { ID, NativeScene } from "./native.mjs";
+import { ID, NativeScene, startLandingNaviFx } from "./native.mjs";
 import { audioSettings, SoloAudio } from "./audio.mjs";
 import { shotsAvailable } from "./rules.mjs";
 import { armoryView } from "./armory-view.mjs";
-import { canDeploy, healthOf, heal, healingCost, buyBlockers, blockerCost, deploy, loadout } from "./armory.mjs";
+import { canDeploy, healthOf, heal, healingCost, buyBlockers, blockerCost, loadout } from "./armory.mjs";
 import { crewEquipment } from "./cpr.mjs";
-import { FlightGame, flightDefaults } from "./flight.mjs";
+import { prepare, supplies, supplyFor, insertTeam } from "./preparation.mjs";
 import { OperationEditor, dispatchContracts, contractsFor, assignPlan } from "./operations.mjs";
+
+function vitalColor(ratio) {
+  const hue = ratio >= 0.5
+    ? 34 + (ratio - 0.5) * 2 * (152 - 34)
+    : 2 + ratio * 2 * (34 - 2);
+  return `hsl(${Math.round(hue)} 92% 57%)`;
+}
+
+function vitalSvg(pathD, className) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 320 48");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", className);
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", pathD);
+  svg.append(path);
+  return svg;
+}
+
+function clientVitalBar(t, remaining) {
+  const alive = t.integrity > 0;
+  const timed = alive && remaining !== null;
+  const max = timed ? Math.max(1, t.roundLimit) : 100;
+  const value = !alive ? 0 : timed ? remaining : t.integrity;
+  const ratio = Math.max(0, Math.min(1, value / max));
+  const percent = ratio * 100;
+  const speed = alive ? Math.max(0.32, 0.32 + Math.pow(ratio, 1.35) * 1.88) : 0;
+  const color = vitalColor(ratio);
+  const critical = alive && (timed ? remaining <= 3 : ratio <= 0.25);
+  const beat = "h10q4 -5 8 0l3 3 3 -7 4 19 5 -31 5 35 4 -19 4 4 3 -4h6q6 -10 13 0h12";
+  const pathD = alive ? "M0 24" + beat.repeat(5) : "M0 24H400";
+  const statusText = !alive
+    ? "Client mort · 0 tour"
+    : !timed
+      ? "Stabilisé · " + t.integrity + " %"
+      : remaining === 1
+        ? "Dernier tour !"
+        : remaining + " / " + t.roundLimit + " tours";
+  const ariaLabel = timed
+    ? (remaining === 1 ? "Dernier tour avant la mort du client" : remaining + " tours restants avant la mort du client")
+    : !alive
+      ? "Client mort"
+      : "Client stabilisé à " + t.integrity + " %";
+  return el("div", {
+    className: "lr-client-vital lr-round-limit",
+    role: "progressbar",
+    "aria-label": ariaLabel,
+    "aria-valuemin": "0",
+    "aria-valuemax": String(max),
+    "aria-valuenow": String(value),
+    "data-critical": String(critical),
+    "data-dead": String(!alive),
+    style: "--vital-color:" + color + ";--vital-pct:" + percent.toFixed(2) + "%;--vital-speed:" + speed.toFixed(2) + "s"
+  },
+    el("div", { className: "lr-client-vital-head" },
+      el("span", { className: "lr-client-vital-label" },
+        el("i", { className: "fa-solid fa-heart-pulse", "aria-hidden": "true" }),
+        "Vie du client"),
+      el("strong", {}, statusText)),
+    el("div", { className: "lr-client-vital-track" },
+      el("div", { className: "lr-client-vital-fill" }),
+      el("div", { className: "lr-client-vital-wave is-muted" }, vitalSvg(pathD, "lr-client-vital-svg")),
+      el("div", { className: "lr-client-vital-wave is-active" }, vitalSvg(pathD, "lr-client-vital-svg")),
+      alive ? el("div", { className: "lr-client-vital-edge" }) : null));
+}
+
+function indicator(label, icon, content, kind = "") {
+  return el("span", { className: "lr-indicator " + kind, role: "img", title: label, "aria-label": label },
+    el("i", { className: "fa-solid fa-" + icon, "aria-hidden": "true" }), content);
+}
+
+function gauge(label, icon, value, max, kind = "") {
+  const ratio = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
+  return indicator(label + " · " + value + "/" + max, icon,
+    el("span", { className: "lr-track" }, el("span", { style: "width:" + ratio * 100 + "%" })),
+    kind === "health" ? (ratio <= .25 ? "critical" : ratio <= .5 ? "wounded" : "healthy") : kind);
+}
+
+function vitals(hp, maxHp, humanity) {
+  return el("div", { className: "lr-vitals" },
+    gauge("PV", "heart-pulse", hp, maxHp, "health"),
+    gauge("Humanité", "brain", humanity, maxHumanity, "humanity"));
+}
+
+function marks(label, icon, value, capacity = value, kind = "") {
+  return indicator(label + " · " + value + (capacity !== value || kind === "rounds" ? "/" + capacity : ""), icon,
+    Array.from({ length: Math.max(1, capacity) }, (_, i) =>
+      el("span", { className: "lr-mark", style: "--fill:" + Math.min(1, Math.max(0, value - i)) * 100 + "%" })), kind);
+}
+
+function magazine(unit) {
+  return unit.maxAmmo ? marks("Chargeur", "crosshairs", unit.ammo, unit.maxAmmo, "rounds") : null;
+}
+
+function ammunitionReserve(unit) {
+  if (!unit.maxAmmo) return null;
+  const magazines = unit.reserve > 0 ? Math.ceil(unit.reserve / unit.maxAmmo) : 0;
+  const count = unit.reserve / unit.maxAmmo;
+  const summary = unit.reserve + "/" + magazines;
+  const row = marks("Réserve", "box", count, magazines, "magazines");
+  row.append(el("span", { className: "lr-reserve-count" }, summary));
+  row.title = "Réserve · " + unit.reserve + " munitions dans " + magazines + " chargeur" + (magazines > 1 ? "s" : "");
+  row.setAttribute("aria-label", row.title);
+  return row;
+}
 
 const SYSTEM = "trauma-team";
 const modulePath = "systems/trauma-team/solo/";
@@ -26,7 +135,7 @@ const title = "Trauma Team — Ligne rouge";
 const primary = "lr-primary";
 const muted = "lr-muted";
 const stageNames = {
-  careOptions: "Paramètres des soins", menu: "Accueil", novel: "Récit", dispatch: "Dispatch", flight: "Approche", tactical: "Extraction", care: "Transit médical",
+  careOptions: "Paramètres des soins", menu: "Accueil", novel: "Récit", dispatch: "Dispatch", flight: "Préparation", tactical: "Extraction", care: "Transit médical",
   report: "Débriefing", editor: "Éditeur", preview: "Aperçu", missions: "Contrats", levels: "Plans", media: "Médias"
 };
 let session;
@@ -62,8 +171,8 @@ Hooks.once("init", () => {
   for (const key of ["campaign", "save", "operations"]) {
     game.settings.register(ID, key, { scope: "world", config: false, type: Object, default: {} });
   }
-  game.settings.register(ID, "flightSettings", { scope: "client", config: false, type: Object, default: {} });
   game.settings.register(ID, "careSettings", { scope: "client", config: false, type: Object, default: {} });
+  game.settings.register(ID, "audioVolumes", { scope: "client", config: false, type: Object, default: { master: 1, effects: 1, music: 1 } });
   game.settings.register(ID, "muted", { scope: "client", config: false, type: Boolean, default: false });
   game.settings.register(ID, "cursor", { scope: "world", config: false, type: String, default: "", onChange: applyCursor });
   for (const [key, [name, hint]] of Object.entries(audioSettings)) {
@@ -120,8 +229,13 @@ function confirm(title, content) {
 const row = (...children) => el("div", { className: "lr-row" }, ...children);
 const badge = label => el("span", { className: "lr-badge" }, label);
 const heading = (label, text) => el("header", { className: "lr-heading" }, el("p", {}, label), el("h1", {}, text));
-const bar = (value, label) => el("progress", { value, max: 100, "aria-label": label });
 const asset = path => foundry.utils.getRoute(modulePath + "assets/" + path);
+function cabin(prep) {
+  const elapsed = prep ? Math.max(0, Date.now() - prep.deadline + prep.duration) : 0;
+  return el("div", {className:"lr-cabin", style:"--flight-offset:-" + elapsed + "ms"},
+    el("div", {className:"lr-cabin-frame"},
+      el("img", {src:asset("navi-agents.png"), alt:"Agents en tenue d’intervention dans la soute de la Navi"})));
+}
 const art = () => asset("night-city.jpg");
 const d10 = async () => (await new foundry.dice.Roll("1d10").evaluate()).total;
 
@@ -152,8 +266,17 @@ export class SoloGame {
       if (event.pointerType !== "mouse" || !this.root.classList.contains("lr-native") ||
           (!this.root.contains(event.target) && !event.target.closest?.("#board"))) return this.leaveViewport();
       const { clientX: x, clientY: y } = event;
-      // Observe the panel and the map together without intercepting panel clicks.
-      if (!this.busy && !event.buttons && y >= 62) this.native.scrollAt(x, y);
+      const rectOf = selector => {
+        const rect = this.root.querySelector(selector)?.getBoundingClientRect();
+        return rect?.width > 0 && rect?.height > 0 ? rect : null;
+      };
+      const memberRect = rectOf(".lr-active-member");
+      const opsRect = rectOf(".lr-ops");
+      const blocked = !!event.target.closest?.(".lr-ops, .lr-active-member")
+        || !!(memberRect && x <= memberRect.right && y >= memberRect.top)
+        || !!(opsRect && x >= opsRect.left && y <= opsRect.bottom);
+      const rightStartY = opsRect ? opsRect.bottom : 62;
+      if (!this.busy && !event.buttons && y >= 62) this.native.scrollAt(x, y, blocked, rightStartY);
       else this.native.stopScroll();
       if (document.documentElement.style.getPropertyValue("--lr-cursor")) return this.clearEdgeCursor();
       // Chromium can discard a large cursor when its bitmap crosses the viewport.
@@ -192,11 +315,16 @@ export class SoloGame {
       delete tactical.patient;
     }
     if (save.crew?.length === 3 && save.crew.every(id => CREW.some(unit => unit.id === id))) this.crew = [...save.crew];
-    this.resize = () => { if (this.nativeView) this.native.fit(this.encounter, { immediate: true, force: true }); };
+    this.resize = () => { if (this.nativeView) this.native.fit(this.encounter, { immediate: true, force: true, unit: this.member }); };
     this.playClick = event => {
       if (event.target.closest(".lr-shell button:not(:disabled), .lr-confirm button:not(:disabled)")) {
         this.audio.activate();
         this.audio.effect("clickSound");
+      }
+    };
+    this.outsideAudioClick = event => {
+      if (this.audioMenuOpen && !event.target.closest(".lr-audio-menu")) {
+        this.setAudioMenuOpen(false);
       }
     };
     window.addEventListener("resize", this.resize);
@@ -205,6 +333,7 @@ export class SoloGame {
     document.addEventListener("focusin", this.stopEdgeScroll);
     document.addEventListener("pointermove", this.updateEdges, true);
     document.addEventListener("pointerdown", this.stopEdgeScroll, true);
+    document.addEventListener("pointerdown", this.outsideAudioClick, true);
     document.addEventListener("pointercancel", this.leaveViewport, true);
     document.documentElement.addEventListener("pointerleave", this.leaveViewport);
     window.addEventListener("blur", this.leaveViewport);
@@ -215,8 +344,9 @@ export class SoloGame {
   }
 
   async close() {
+    this.clearTutorial?.();
     this.cancelCarePulse();
-    this.flightGame?.close();
+    clearInterval(this.prepTimer);
     await this.native.restore();
     this.audio.close();
     document.removeEventListener("click", this.playClick, true);
@@ -226,6 +356,7 @@ export class SoloGame {
     document.removeEventListener("focusin", this.stopEdgeScroll);
     document.removeEventListener("pointermove", this.updateEdges, true);
     document.removeEventListener("pointerdown", this.stopEdgeScroll, true);
+    document.removeEventListener("pointerdown", this.outsideAudioClick, true);
     document.removeEventListener("pointercancel", this.leaveViewport, true);
     document.documentElement.removeEventListener("pointerleave", this.leaveViewport);
     window.removeEventListener("blur", this.leaveViewport);
@@ -244,7 +375,6 @@ export class SoloGame {
     try {
       if (this.nativeView && this.encounter) {
         this.native.read(this.encounter);
-        this.native.focusAction(this.encounter);
       }
       await change();
       if (this.screen === "play" && this.run) discoverTerms(this.run);
@@ -255,7 +385,7 @@ export class SoloGame {
         prepareMissionRounds(this.encounter, this.contract);
         if (opening) {
           this.nativeView = true;
-          this.native.fit(this.encounter, { immediate:true });
+          this.native.fit(this.encounter, { immediate: true, unit: this.member });
           this.render();
           // Paint the map without the overlay before rolling initiative or firing.
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -282,19 +412,31 @@ export class SoloGame {
   }
 
   async land() {
+    const fxBack = el("canvas", { className: "lr-landing-fx-back", "aria-hidden": "true" });
+    const fxFront = el("canvas", { className: "lr-landing-fx-front", "aria-hidden": "true" });
+    const navi = el("div", { className: "lr-landing-navi" },
+      fxBack,
+      el("img", { src: asset("navi-secours.png"), alt: "Navi en descente" }),
+      fxFront);
     const approach = el("section", { className:"lr-landing", role:"status",
       style:"background-image:linear-gradient(#03141c55,#02131edd),url(" + asset("night-city-flight.png") + ")" },
       heading("NAVI   /   APPROCHE FINALE", this.contract.area),
       el("div", { className:"lr-helipad" }, el("span", {}, "+")),
-      el("img", { src:asset("navi-secours.png"), alt:"Navi en descente" }),
+      navi,
       el("p", {}, "Insertion en cours…"));
     this.root.replaceChildren(approach);
-    const descent = approach.querySelector("img").getAnimations()[0];
-    await Promise.all([this.native.open(this.run, this.contract), descent?.finished.catch(() => {})]);
+    const stopFx = startLandingNaviFx(fxBack, fxFront);
+    try {
+      const descent = navi.getAnimations()[0];
+      await Promise.all([this.native.open(this.run, this.contract), descent?.finished.catch(() => {}), new Promise(resolve => setTimeout(resolve, 5000))]);
+    } finally {
+      stopFx();
+    }
   }
 
   get contract() {
-    return this.run?.contractData ?? contractsFor(this.library).find(contract => contract.id === this.run?.contract);
+    const contract = this.run?.contractData ?? contractsFor(this.library).find(contract => contract.id === this.run?.contract);
+    return this.run?.phase === "care" ? careTutorialContract(contract) : contract;
   }
 
   get encounter() {
@@ -305,11 +447,18 @@ export class SoloGame {
     const t = this.encounter;
     if (t?.pendingTriage) return t.team.find(unit => unit.id === t.pendingTriage.medic);
     if (t?.order) return t.team.find(unit => unit.id === t.order[t.turn]?.id && unit.hp > 0);
+    if (this.selected === null) return undefined;
     return t?.team.find(unit => unit.id === this.selected && unit.hp > 0) ??
       this.encounter?.team.find(unit => unit.hp > 0);
   }
 
   handleKeys(event) {
+    if (event.key === "Escape" && this.audioMenuOpen) {
+      this.setAudioMenuOpen(false);
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (!this.busy && this.carePulse && (this.careTrial || (this.screen === "play" && this.run?.phase === "care")) && !event.repeat &&
         !event.target.closest("input,textarea,select") && ["1","2","3","4"," "].includes(event.key)) {
       if (event.key === " ") this.deliverCarePulse();
@@ -321,17 +470,21 @@ export class SoloGame {
     if (this.busy || event.ctrlKey || event.altKey || event.metaKey ||
         event.target.closest("input,textarea,select") || this.screen !== "play" || this.run?.phase !== "tactical") return;
     const member = this.encounter.team[Number(event.key) - 1];
-    if (event.key === "Home") this.native.fit(this.encounter, { immediate: true, force: true });
+    if (event.key === "Home") this.native.fit(this.encounter, { immediate: true, force: true, unit: this.member });
     else if (member?.hp > 0) this.selectUnit(member);
     else if (event.key.toLowerCase() === "r" && this.member && this.canAct(this.member) && this.member.ammo < this.member.maxAmmo && this.member.reserve) this.reload();
     else if (event.key.toLowerCase() === "m") this.selectMode("move");
     else if (event.key.toLowerCase() === "t") this.selectMode("shot");
+    else if (event.key === " " || event.code === "Space") {
+      if (!event.repeat) this.endMissionTurn();
+    }
     else return;
     event.preventDefault();
     event.stopPropagation();
   }
 
   render() {
+    this.clearTutorial?.();
     this.native.stopScroll();
     const stage = this.careTrial ? "care" : this.screen === "play" ? this.run.phase : this.screen;
     this.audio.stage(stage);
@@ -347,8 +500,7 @@ export class SoloGame {
         row(this.run ? badge(this.run.credits + " €$") : null,
           this.run && !this.careTrial && ["play", "menu"].includes(this.screen)
             ? button("Difficulté · " + modeFor(this.run).name, event => this.changeMode(event.currentTarget), { disabled: this.busy }) : null,
-          button(this.audio.muted ? "Son coupé" : "Son actif", () => { this.audio.toggle(); this.render(); },
-            { "aria-label": "Son du jeu", "aria-pressed": String(!this.audio.muted) }),
+          this.audioControl(),
           button("Menu", () => this.goMenu(), { disabled: this.busy || this.screen === "menu" }),
           button("Quitter", () => { if (!this.busy) void this.close().catch(error => ui.notifications.error(error.message)); }, { disabled: this.busy }))
       ),
@@ -359,128 +511,291 @@ export class SoloGame {
     if (stage === "editor") this.editor.mount(host);
     else if (stage === "missions" || stage === "levels") this.operationEditor.mount(host, stage);
     else host.append(this[stage]());
-    if (!this.busy) this.renderGuide(stage);
-    if (stage !== "flight") {
-      this.flightGame?.close();
-      this.flightGame = null;
-      this.flightPanel = false;
-    }
+    if (stage !== "flight") clearInterval(this.prepTimer);
     if (stage !== "care") this.cancelCarePulse();
     if (stage === "tactical" && this.nativeView) {
       const { party, movement, targets, visible } = this.tacticalSelection();
-      this.native.mark(this.encounter, party, movement, targets, visible, this.obstacleOptions());
-      this.native.fit(this.encounter);
+      const recommendationCells = this.mode === "move" ? movement
+        : this.encounter.order && !this.encounter.grenade && party.length === 1 && shotsAvailable(party[0])
+          ? this.tacticalSelection("move").movement : [];
+      this.native.mark(this.encounter, party, movement, targets, visible, this.obstacleOptions(), recommendationCells);
       if (!this.busy && !this.encounter.pendingTriage && party.length === 1) this.renderCover(party[0]);
     }
+    if (!this.busy) this.renderGuide(stage);
+  }
+
+  audioIconClass() {
+    if (this.audio.muted || this.audio.volumes.master <= 0) return "fa-solid fa-volume-xmark";
+    return this.audio.volumes.master < 0.5 ? "fa-solid fa-volume-low" : "fa-solid fa-volume-high";
+  }
+
+  setAudioMenuOpen(open) {
+    this.audioMenuOpen = open;
+    const panel = this.root.querySelector(".lr-audio-panel");
+    const trigger = this.root.querySelector(".lr-audio-trigger");
+    if (panel) panel.hidden = !open;
+    if (trigger) trigger.setAttribute("aria-expanded", String(open));
+  }
+
+  audioControl() {
+    const icon = el("i", { className: this.audioIconClass(), "aria-hidden": "true" });
+    const trigger = el("button", {
+      type: "button",
+      className: "lr-audio-trigger",
+      title: "Sons du jeu",
+      "aria-label": "Sons du jeu",
+      "aria-haspopup": "true",
+      "aria-expanded": String(Boolean(this.audioMenuOpen)),
+      "aria-controls": "lr-audio-panel"
+    }, icon);
+    trigger.addEventListener("click", () => this.setAudioMenuOpen(!this.audioMenuOpen));
+
+    const muteBtn = el("button", {
+      type: "button",
+      className: "lr-audio-mute",
+      "aria-pressed": String(this.audio.muted)
+    }, this.audio.muted ? "Activer" : "Couper");
+    muteBtn.addEventListener("click", () => {
+      this.audio.toggle();
+      muteBtn.textContent = this.audio.muted ? "Activer" : "Couper";
+      muteBtn.setAttribute("aria-pressed", String(this.audio.muted));
+      icon.className = this.audioIconClass();
+    });
+
+    const channels = [
+      ["master", "Principal"],
+      ["effects", "Effets sonores"],
+      ["music", "Musiques"]
+    ];
+    const sliders = channels.map(([key, label]) => {
+      const value = Math.round(this.audio.volumes[key] * 100);
+      const output = el("output", { className: "lr-audio-value" }, value + " %");
+      const input = el("input", {
+        type: "range",
+        min: "0",
+        max: "100",
+        step: "1",
+        value: String(value),
+        "aria-label": label
+      });
+      input.addEventListener("input", () => {
+        const next = Number(input.value);
+        output.textContent = next + " %";
+        this.audio.setVolume(key, next / 100);
+        if (key === "master") icon.className = this.audioIconClass();
+      });
+      return el("label", { className: "lr-audio-row" },
+        el("span", { className: "lr-audio-label" }, label, output),
+        input);
+    });
+
+    const panel = el("div", {
+      id: "lr-audio-panel",
+      className: "lr-audio-panel",
+      role: "dialog",
+      "aria-label": "Réglages audio",
+      hidden: !this.audioMenuOpen
+    },
+      el("div", { className: "lr-audio-head" }, el("strong", {}, "Sons du jeu"), muteBtn),
+      ...sliders);
+
+    return el("div", { className: "lr-audio-menu" }, trigger, panel);
   }
 
   renderCover(unit) {
     const t = this.encounter;
-    const pos = adjacentCover(t, unit);
-    if (pos == null) return;
+    const covers = adjacentCovers(t, unit);
+    const corners = wallCorners(t, unit);
+    if (!covers.length && !corners.length) return;
     const leaving = Boolean(unit.inCover);
-    const toggle = () => this.transaction(() => {
-      const current = this.member;
-      if (current?.id !== unit.id || Boolean(current.inCover) !== leaving) return;
-      if (leaving) current.inCover = false;
-      else if (!takeCover(this.encounter, current)) return;
-      log(this.encounter, current.name + (leaving ? " quitte le couvert." : " se met à couvert."));
-      if (!leaving) this.mode = "move";
-    });
-    const control = el("div", { className: "lr-cover" },
-      button(leaving ? "Sortir du couvert" : "Se mettre à couvert", toggle,
-        { disabled: !leaving && !unit.action, "aria-describedby": "lr-cover-effects" }),
-      el("div", { id: "lr-cover-effects" },
-        el("strong", {}, leaving ? "Gratuit · fin des effets" : unit.action ? "1 action" : "1 action · indisponible"),
-        el("div", {}, (leaving ? "Actuel · " : "") + "+" + COVER + " défense · −" + COVER_PENALTY + " précision")));
-    const fold = button("", () => {
-      this.coverCollapsed = !this.coverCollapsed;
+    const coverRects = [];
+    if (!(this.coverCollapsed instanceof Map)) this.coverCollapsed = new Map();
+    const coverCollapsed = this.coverCollapsed;
+    for (const [index, pos] of covers.entries()) {
+      const control = el("div", { className: "lr-cover", "data-cover": String(pos) });
+      const effectsId = "lr-cover-effects-" + pos;
+      const isCollapsed = () => (coverCollapsed.has(pos) ? coverCollapsed.get(pos) : true);
+      const toggle = () => this.transaction(() => {
+        const current = this.member;
+        if (current?.id !== unit.id || Boolean(current.inCover) !== leaving) return;
+        if (leaving) {
+          current.inCover = false;
+          delete current.lean;
+        }
+        else if (!takeCover(this.encounter, current, pos)) return;
+        else if (this.tour) this.tour.covered = true;
+        log(this.encounter, current.name + (leaving ? " quitte le couvert." : " se met à couvert."));
+        if (!leaving) this.mode = "move";
+      });
+      control.append(
+        button(leaving ? "Sortir du couvert" : "Se mettre à couvert", toggle,
+          { "aria-describedby": effectsId }),
+        el("div", { id: effectsId },
+          el("strong", {}, leaving ? "Gratuit · fin des effets" : "Gratuit"),
+          el("div", {}, (leaving ? "Actuel · " : "") + "+" + COVER + " défense · −" + COVER_PENALTY + " précision")));
+      const fold = button("", () => {
+        coverCollapsed.set(pos, !isCollapsed());
+        updateFold();
+      }, { kind: "lr-cover-fold" });
+      const updateFold = () => {
+        const collapsed = isCollapsed();
+        control.setAttribute("data-collapsed", String(collapsed));
+        fold.textContent = collapsed ? "🛡︎" : "−";
+        fold.title = collapsed ? "Afficher le couvert" : "Replier le panneau de couvert";
+        fold.setAttribute("aria-label", fold.title);
+        fold.setAttribute("aria-expanded", String(!collapsed));
+      };
+      control.append(fold);
       updateFold();
-    }, { kind: "lr-cover-fold" });
-    const updateFold = () => {
-      const collapsed = Boolean(this.coverCollapsed);
-      control.setAttribute("data-collapsed", String(collapsed));
-      fold.textContent = collapsed ? "🛡︎" : "−";
-      fold.title = collapsed ? "Afficher le couvert" : "Replier le panneau de couvert";
-      fold.setAttribute("aria-label", fold.title);
-      fold.setAttribute("aria-expanded", String(!collapsed));
-    };
-    control.append(fold);
-    updateFold();
-    this.root.append(control);
-    let lastX, lastY, lastWidth, lastHeight, lastCollapsed;
-    const follow = () => {
-      if (!control.isConnected) return;
-      if (this.busy) { control.remove(); return; }
-      const { x, y } = this.native.coverAnchor(pos, t, this.coverCollapsed);
-      requestAnimationFrame(follow);
-      if (x === lastX && y === lastY && lastWidth === window.innerWidth && lastHeight === window.innerHeight && lastCollapsed === this.coverCollapsed) return;
-      lastCollapsed = this.coverCollapsed;
-      lastX = x;
-      lastY = y;
-      lastWidth = window.innerWidth;
-      lastHeight = window.innerHeight;
-      const width = window.innerWidth - Math.min(350, window.innerWidth * .42);
-      control.hidden = x < 0 || x > width || y > window.innerHeight || y < 0;
-      const size = control.offsetWidth;
-      if (this.coverCollapsed) {
-        control.style.left = (x - size / 2) + "px";
-        control.style.top = (y - control.offsetHeight / 2) + "px";
-        return;
+      this.root.append(control);
+      let lastX, lastY, lastWidth, lastHeight, lastCollapsed, lastPrevKey;
+      const follow = () => {
+        if (!control.isConnected) return;
+        if (this.busy) { control.remove(); return; }
+        const collapsed = isCollapsed();
+        const unitPoint = this.native.coverAnchor(unit.pos, t, true);
+        const coverPoint = this.native.coverAnchor(pos, t, true);
+        const x = (unitPoint.x + coverPoint.x) / 2;
+        const y = (unitPoint.y + coverPoint.y) / 2;
+        const prevRects = coverRects.slice(0, index).filter(Boolean);
+        const prevKey = prevRects.map(r => `${r.left},${r.top},${r.right},${r.bottom}`).join("|");
+        requestAnimationFrame(follow);
+        if (x === lastX && y === lastY && lastWidth === window.innerWidth && lastHeight === window.innerHeight && lastCollapsed === collapsed && lastPrevKey === prevKey) return;
+        lastCollapsed = collapsed;
+        lastX = x;
+        lastY = y;
+        lastWidth = window.innerWidth;
+        lastHeight = window.innerHeight;
+        lastPrevKey = prevKey;
+        const width = window.innerWidth - Math.min(350, window.innerWidth * .42);
+        control.hidden = x < 0 || x > width || y > window.innerHeight || y < 0;
+        const size = control.offsetWidth;
+        const height = control.offsetHeight;
+        if (collapsed) {
+          const left = x - size / 2;
+          const top = y - height / 2;
+          control.style.left = left + "px";
+          control.style.top = top + "px";
+          coverRects[index] = control.hidden ? null : { left, top, right: left + size, bottom: top + height };
+          return;
+        }
+        let left = Math.max(4, Math.min(width - size - 4, x - size / 2));
+        let top = Math.max(66, Math.min(window.innerHeight - height - 4, y - height / 2));
+        for (const prev of prevRects) {
+          if (left < prev.right + 6 && left + size > prev.left - 6 && top < prev.bottom + 6 && top + height > prev.top - 6) {
+            if (coverPoint.y > unitPoint.y && prev.bottom + 8 + height <= window.innerHeight - 4) top = prev.bottom + 8;
+            else if (coverPoint.y < unitPoint.y && prev.top - 8 - height >= 66) top = prev.top - 8 - height;
+            else if (coverPoint.x > unitPoint.x && prev.right + 8 + size <= width - 4) left = prev.right + 8;
+            else if (coverPoint.x < unitPoint.x && prev.left - 8 - size >= 4) left = prev.left - 8 - size;
+            else top = Math.min(window.innerHeight - height - 4, prev.bottom + 8);
+          }
+        }
+        control.style.left = left + "px";
+        control.style.top = top + "px";
+        coverRects[index] = control.hidden ? null : { left, top, right: left + size, bottom: top + height };
+      };
+      follow();
+      const key = ID + ".coverGuide." + game.user.id;
+      if (!leaving && !localStorage.getItem(key)) {
+        control.children[1].append(el("small", {}, "Clique sur « Se mettre à couvert » pour te protéger des tirs qui traversent cet obstacle. Bouger annule la protection."));
+        localStorage.setItem(key, "1");
       }
-      const left = Math.max(4, Math.min(width - size - 4, x - size / 2));
-      control.style.left = left + "px";
-      control.style.top = Math.max(66, y - 10 - control.offsetHeight) + "px";
-      control.style.setProperty("--tip", Math.min(size - 8, Math.max(8, x - left)) + "px");
-    };
-    follow();
-    const key = ID + ".coverGuide." + game.user.id;
-    const explain = () => {
-      if (!control.isConnected || localStorage.getItem(key)) return;
-      const guide = tutorialDialog("cover");
-      this.root.append(guide);
-      guide.showModal();
-      localStorage.setItem(key, "1");
-      guide.addEventListener("close", () => guide.remove(), { once: true });
-    };
-    const intro = this.root.querySelector("dialog[open]");
-    if (intro) intro.addEventListener("close", explain, { once: true });
-    else explain();
+    }
+    if (corners.length) {
+      const hasCover = covers.length > 0;
+      const leanControl = el("div", { className: "lr-cover lr-lean" });
+      const sides = new Set(corners.map(c => c.side));
+      const lean = side => this.tacticalAction(async () => {
+        const current = this.member, mission = this.encounter;
+        if (current?.id !== unit.id || current.pos !== unit.pos) return;
+        if (side == null) delete current.lean;
+        else if (wallCorners(mission, current).some(c => c.side === side)) {
+          current.lean = side;
+          current.rotation = facingBetween(current.pos, side, mission);
+        }
+        else return;
+        if (this.tour && side != null) this.tour.leaned = true;
+        scout(mission);
+        log(mission, current.name + (side == null ? " se redresse." : " se penche à l’angle du mur."));
+        await this.native.syncEnemyVisibility(mission);
+      });
+      if (unit.lean != null) leanControl.append(button("Se redresser", () => lean(null)));
+      else for (const side of sides) {
+        const a = point(unit.pos, t), b = point(side, t);
+        const arrow = b.x > a.x ? "→" : b.x < a.x ? "←" : b.y > a.y ? "↓" : "↑";
+        leanControl.append(button("Se pencher " + arrow, () => lean(side),
+          { "data-lean": String(side), title: "Gratuit · Voir et tirer depuis la case voisine. Vous pouvez aussi être visé de ce côté." }));
+      }
+      this.root.append(leanControl);
+      const wallPos = corners[0].wall;
+      let lastX, lastY, lastWidth, lastHeight, lastCoverKey;
+      const followLean = () => {
+        if (!leanControl.isConnected) return;
+        if (this.busy) { leanControl.remove(); return; }
+        const anchor = hasCover ? wallPos : unit.pos;
+        const { x, y } = this.native.coverAnchor(anchor, t, hasCover);
+        const coverKey = coverRects.filter(Boolean).map(r => `${r.left},${r.top},${r.right},${r.bottom}`).join("|");
+        requestAnimationFrame(followLean);
+        if (x === lastX && y === lastY && lastWidth === window.innerWidth && lastHeight === window.innerHeight && coverKey === lastCoverKey) return;
+        lastX = x;
+        lastY = y;
+        lastWidth = window.innerWidth;
+        lastHeight = window.innerHeight;
+        lastCoverKey = coverKey;
+        const width = window.innerWidth - Math.min(350, window.innerWidth * .42);
+        leanControl.hidden = x < 0 || x > width || y > window.innerHeight || y < 0;
+        const size = leanControl.offsetWidth;
+        const height = leanControl.offsetHeight;
+        let left = Math.max(4, Math.min(width - size - 4, x - size / 2));
+        let top = hasCover
+          ? Math.max(66, Math.min(window.innerHeight - height - 4, y - height / 2))
+          : Math.max(66, y - 10 - height);
+        for (const coverRect of coverRects) {
+          if (coverRect && left < coverRect.right + 6 && left + size > coverRect.left - 6 && top < coverRect.bottom + 6 && top + height > coverRect.top - 6) {
+            const u = point(unit.pos, t), w = point(wallPos, t);
+            if (w.x > u.x && coverRect.right + 8 + size <= width - 4) left = coverRect.right + 8;
+            else if (w.x < u.x && coverRect.left - 8 - size >= 4) left = coverRect.left - 8 - size;
+            else top = Math.max(66, coverRect.top - height - 8);
+          }
+        }
+        leanControl.style.left = left + "px";
+        leanControl.style.top = top + "px";
+        leanControl.style.setProperty("--tip", Math.min(size - 8, Math.max(8, x - left)) + "px");
+      };
+      followLean();
+    }
+  }
+
+  guideId(stage, phase, target, run) {
+    return [stage,phase,target?.id,run?.operation].join("/");
   }
 
   renderGuide(stage) {
     const run = stage === "preview" ? this.test : this.screen === "play" ? this.run : null;
-    if (!run && !this.careTrial) return;
+    if (!run && !this.careTrial) { this.tour = null; return; }
     const phase = this.careTrial ? "care" : run.phase;
     const target = ["novel","dispatch"].includes(phase) ? this.guideTarget : this.contract;
-    const key = [stage,phase,target?.id,run?.operation].join("/");
+    const key = phase === "dispatch" && this.shop && this.guideKey
+      ? this.guideKey : this.guideId(stage, phase, target, run);
     const first = key !== this.guideKey;
     const inArmory = phase === "dispatch" && this.shop && stage !== "preview";
     if (!inArmory) this.guideKey = key;
+    if (this.tour?.key !== key) this.tour = null;
     const open = () => {
-      const dialog = tutorialDialog(inArmory ? "armory" : phase);
-      this.root.append(dialog);
-      dialog.showModal();
-      const flight = phase === "flight" && !this.flightPanel ? this.flightGame : null;
-      const pulse = this.carePulse;
-      flight?.pause(true);
-      if (pulse) pulse.pausedAt = performance.now();
-      dialog.addEventListener("close", () => {
-        dialog.remove();
-        if (flight && flight === this.flightGame && !this.flightPanel) flight.pause(false);
-        if (pulse && pulse === this.carePulse) {
-          pulse.started += performance.now() - pulse.pausedAt;
-          delete pulse.pausedAt;
-          this.root.focus({preventScroll:true});
-        }
-      }, {once:true});
+      this.tour = { key };
+      showTutorial(this);
     };
-    this.root.querySelector(".lr-top .lr-row").prepend(button("Didacticiel", open));
+    this.root.querySelector(".lr-top .lr-row").prepend(button("Didacticiel", () => {
+      if (phase !== "novel") return open();
+      this.tour = { key };
+      this.render();
+    }));
     if (first && !this.careTrial && !this.shop && !this.error && target?.tutorials?.[phase] === true) open();
+    else if (this.tour) showTutorial(this);
   }
 
   async goMenu() {
-    this.guideKey = null;
+    this.tour = this.guideKey = null;
     this.shop = null;
     if (this.busy) return;
     if (["editor", "preview", "missions", "levels"].includes(this.screen) &&
@@ -517,10 +832,7 @@ export class SoloGame {
 
   async changeMode(control) {
     if (this.busy) return;
-    const flight = this.flightGame;
     const pulse = this.carePulse;
-    const resume = flight && !flight.paused;
-    if (resume) flight.pause(true);
     if (pulse) pulse.pausedAt = performance.now();
     this.busy = true;
     try {
@@ -529,13 +841,11 @@ export class SoloGame {
       if (!mode || mode === current) return;
       await game.settings.set(ID, "save", { ...this.run, mode });
       this.run.mode = mode;
-      if (flight) flight.trafficFactor = modeFor(this.run).traffic;
       control.textContent = "Difficulté · " + modeFor(this.run).name;
     } catch (error) {
       ui.notifications.error(error.message);
     } finally {
       this.busy = false;
-      if (resume && flight === this.flightGame) flight.pause(false);
       if (pulse && pulse === this.carePulse) {
         pulse.started += performance.now() - pulse.pausedAt;
         delete pulse.pausedAt;
@@ -655,10 +965,20 @@ export class SoloGame {
     return this.story(this.run, false);
   }
 
+  dialogueScene(run, preview) {
+    const target = run.campaign.nodes.find(item => item.id === run.node);
+    this.guideTarget = target;
+    const guide = this.guideId(preview ? "preview" : "novel", "novel", target, run);
+    const practice = this.tour?.key === guide ||
+      (guide !== this.guideKey && !this.error && !this.shop && target.tutorials?.novel === true);
+    return practice ? radioTest : target;
+  }
+
   story(run, preview) {
-    const scene = run.campaign.nodes.find(item => item.id === run.node);
-    if (preview) discoverTerms(run);
-    const entries = [...(run.lexicon ?? [])].sort((a, b) => a.term.localeCompare(b.term, "fr"));
+    const scene = this.dialogueScene(run, preview);
+    const practice = scene === radioTest;
+    if (preview && !practice) discoverTerms(run);
+    const entries = practice ? radioTest.terms : [...(run.lexicon ?? [])].sort((a, b) => a.term.localeCompare(b.term, "fr"));
     const glossary = el("dialog", { className: "lr-guide lr-lexicon", "aria-label": "Lexique" });
     const results = el("div", {});
     const filter = () => {
@@ -677,9 +997,9 @@ export class SoloGame {
       search.select();
       glossary.scrollTop = 0;
     };
-    this.guideTarget = scene;
     const choices = available(scene, run.flags);
     const actions = choices.map(choice => button(choice.label, () => {
+      if (practice) return finishRadioTest(this);
       if (!preview) return this.transaction(() => pickChoice(this.run, choice, this.library));
       pickChoice(run, choice, this.library);
       this.render();
@@ -739,7 +1059,7 @@ export class SoloGame {
       }
       Object.assign(this.run, { phase: "flight", contract: contract.id, contractData: contract, crew: [...this.crew],
         operation: foundry.utils.randomID(), seed: contract.seed ?? Math.floor(Math.random() * 4294967296),
-        flight: { misses: 0 } });
+        flight: prepare(this.run, Date.now(), this.crew) });
     });
   }
 
@@ -766,7 +1086,7 @@ export class SoloGame {
         heading("POSTE DE VEILLE", "Night City"),
         !preview && armorer ? button("Armurerie · Dotations", () => { this.shop = {agent:armorer}; this.render(); }, {kind:primary}) : null,
         preview ? button("Retour au brouillon", () => { this.screen = this.previewOrigin; this.render(); }) : this.run.history.length ? el("details", {}, el("summary", {}, "Journal des sorties (" + this.run.sorties + ")"),
-          el("ul", {}, this.run.history.map(item => el("li", {}, item.client + " — " + item.reason + "  +" + item.reward + " €$")))) : null
+          el("ul", {}, this.run.history.map(item => el("li", {}, item.client + " — " + item.reason + (item.reward < 0 ? "  Malus " : "  +") + item.reward + " €$")))) : null
       ),
       el("div", { className: "lr-dispatch-grid" },
         el("div", { className: "lr-city-frame" }, el("div", { className: "lr-city", "aria-label": "Carte des appels de Night City" },
@@ -796,6 +1116,7 @@ export class SoloGame {
           el("p", {}, selected.details),
           run.randomMission ? el("p", { className: muted }, "Mission aléatoire · Plan · " + selected.planName) : null,
           el("p", { className: muted }, selected.reward + " €$ · " + selected.threats + " hostiles · " + missionRoundLimit(selected) + " tours pour stabiliser ou évacuer"),
+          el("p", { className: muted }, "Faction locale · " + gangsForArea(selected.area).map(g => g.name).join(" ou ")),
           simulate ? this.simulationButtons(selected) : button("Accepter la mission",
             () => this.acceptMission(run, selected), { kind: primary, disabled: this.crew.length !== 3 })
         ),
@@ -819,9 +1140,15 @@ export class SoloGame {
       const select = button(el("span", {className:"lr-crew-option"},
         el("img", { src: foundry.utils.getRoute(crewPortrait(unit.id)), alt: "" }),
         el("span",{},el("strong",{},unit.name+" · "+unit.role),
-          el("span",{},(gear.gun?.name??kit.weapon)+" · PA "+(gear.body?.body??kit.sp)+(gear.head?" / "+gear.head.head:"")),
+          el("span",{},gear.gun?.name??kit.weapon),
+          marks("Armure du corps", "shield-halved", gear.body?.body??kit.sp),
+          gear.head ? marks("Armure de tête", "helmet-safety", gear.head.head) : null,
           el("span",{},kit.implant+(gear.ids.length?" · "+gear.ids.length+" ajouts":"")),
-          el("span",{},"RÉF "+(kit.ref-gear.penalty)+" · TECH "+kit.tech+" · MOUV "+Math.max(1,kit.move-gear.penalty+(gear.bonus.move??0))+" · CORPS "+kit.body))
+          el("span", { className: "lr-traits" },
+            marks("Réflexes", "bolt", kit.ref-gear.penalty),
+            marks("Technique", "wrench", kit.tech),
+            marks("Mouvement", "person-running", Math.max(1,kit.move-gear.penalty+(gear.bonus.move??0))),
+            marks("Corps", "dumbbell", kit.body)))
       ), () => {
         this.crew=chosen?this.crew.filter(id=>id!==unit.id):[...this.crew,unit.id];
         this.render();
@@ -829,7 +1156,7 @@ export class SoloGame {
       },{kind:chosen?"lr-selected":"",disabled:!canDeploy(run,unit.id) || (!chosen && this.crew.length>=3),
         "aria-pressed":String(chosen),"data-crew":unit.id});
       return el("div",{className:"lr-agent"},select,
-        el("div",{},hp+"/"+maxHp+" PV · Humanité "+humanity+"/"+maxHumanity),
+        vitals(hp, maxHp, humanity),
         el("small",{},humanityStatus(humanity)),
         run===this.run && chosen && humanity>0 && humanity<maxHumanity
           ? button("Bêtahalopéridol · +2d6 humanité · "+blockerCost+" €$",async ()=>{
@@ -846,84 +1173,76 @@ export class SoloGame {
     }));
   }
 
-  saveFlight(settings) {
-    void game.settings.set(ID,"flightSettings",{...settings}).catch(error => ui.notifications.error(error.message));
-  }
-
-  flightConsole(settings,close) {
-    const controls=[
-      ["speed","Vitesse de la Navi",90,340,5,"px/s"],
-      ["inertia","Inertie",50,350,10,"ms"],
-      ["traffic","Vitesse des obstacles",50,160,5,"%"],
-      ["density","Densité du trafic",40,160,5,"%"],
-      ["brightness","Luminosité du décor",15,100,5,"%"]
-    ];
-    const panel=el("section",{className:"lr-card lr-flight-console"},
-      el("h2",{},"Console de débogage · "+(this.flightGame?"Vol en pause":"Avant le départ")),
-      controls.map(([key,label,min,max,step,unit])=>{
-        const output=el("output",{},settings[key]+" "+unit);
-        const input=el("input",{type:"range",min,max,step,value:settings[key], onchange:()=>this.saveFlight(settings),
-          oninput:()=>{
-            settings[key]=input.valueAsNumber;
-            output.value=settings[key]+" "+unit;
-          }});
-        return el("label",{className:"lr-flight-control"},label,input,output);
-      }),
-      [["debug","Afficher les zones de collision et la vitesse"],["collisions","Activer les dégâts de collision"]].filter(([key]) => developer || key !== "debug").map(([key,label])=>
-        el("label",{className:"lr-row"},el("input",{type:"checkbox",checked:settings[key],
-          onchange:event=>{settings[key]=event.target.checked;this.saveFlight(settings);}}),label)),
-      el("p",{className:muted},"Réglages conservés sur cet appareil entre les missions. Une inertie élevée allonge le freinage."),
-      row(button(this.flightGame?"Reprendre le vol":"Retour",close,{kind:primary}),
-        button("Rétablir les valeurs par défaut",()=>{
-          Object.assign(settings,flightDefaults);
-          this.saveFlight(settings);
-          panel.replaceWith(this.flightConsole(settings,close));
-        })));
+  // Keep the flight phase key for campaign tutorials and existing saves.
+  flight() {
+    clearInterval(this.prepTimer);
+    if (!this.run.flight?.deadline) this.run.flight = prepare(this.run);
+    const prep = this.run.flight;
+    const clock = el("strong", {role:"timer"});
+    const bar = el("div", {className:"lr-prep-track"});
+    const crew = (this.run.crew ?? this.crew).map(id => CREW.find(unit => unit.id === id));
+    const active = crew.find(unit => unit.id === prep.agent) ?? crew[0];
+    const current = supplyFor(prep, active);
+    const selectAgent = id => {
+      if (this.busy || this.run.flight !== prep) return;
+      prep.agent = id;
+      this.render();
+      this.root.querySelector('[data-agent="' + id + '"]')?.focus({preventScroll:true});
+    };
+    const choose = async id => {
+      if (this.busy || Date.now() >= prep.deadline || this.run.flight !== prep) return;
+      await this.transaction(() => {
+        const flight = this.run.flight;
+        flight.choices ??= Object.fromEntries(crew.map(unit => [unit.id, supplyFor(flight, unit).id]));
+        delete flight.choice;
+        flight.choices[active.id] = id;
+      });
+      this.root.querySelector('[data-supply="' + id + '"]')?.focus({preventScroll:true});
+    };
+    const panel = el("section", {className:"lr-prep"},
+      cabin(prep),
+      el("div", {className:"lr-prep-clock"}, "DÉBARQUEMENT", clock, bar),
+      el("div", {className:"lr-prep-console"},
+        el("small", {}, "NAVI   /   " + this.contract.area),
+        el("h2", {}, "Équipement secondaire · " + active.name),
+        el("div", {className:"lr-prep-agents"}, crew.map(unit =>
+          button([el("strong", {}, unit.name), el("span", {}, supplyFor(prep, unit).name)],
+            () => selectAgent(unit.id), {"data-agent":unit.id, "aria-pressed":String(unit === active)}))),
+        el("div", {className:"lr-supplies"}, supplies.map(({id,name,detail,cost,icon,medic}) =>
+          button([el("i", {className:"fa-solid fa-"+icon,"aria-hidden":"true"}),
+            el("strong", {}, name), el("span", {}, medic && !active.medic ? "Personnel médical requis" : detail),
+            cost && (!medic || active.medic) ? el("em", {}, cost) : null], () => choose(id),
+            {"data-supply":id, disabled:medic && !active.medic, "aria-pressed":String(id === current.id)}))),
+        el("div", {className:"lr-prep-footer"},
+          el("span", {}, "Sélectionnez un agent puis son équipement. Les trois choix seront validés à zéro."),
+          button(this.error ? "Réessayer" : "Débarquer maintenant", () => this.finishPrep(), {kind:primary}))));
+    const tick = () => {
+      const ms = Math.max(0, prep.deadline - Date.now());
+      this.audio.cabin?.update(prep.duration - ms, ms);
+      const seconds = Math.ceil(ms / 1000);
+      clock.textContent = [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2,"0")).join(":");
+      bar.style.setProperty("--left", Math.min(1, ms / prep.duration));
+      panel.classList.toggle("urgent", ms <= 5000);
+      panel.classList.toggle("departure", prep.duration - ms < 3000);
+      if (!ms && !this.busy) {
+        clearInterval(this.prepTimer);
+        if (!this.error && this.screen === "play" && this.run.flight === prep) this.finishPrep();
+      }
+    };
+    this.prepTimer = setInterval(tick, 100);
+    queueMicrotask(() => { if (panel.isConnected) tick(); });
     return panel;
   }
 
-  flight() {
-    const settings=this.flightSettings ??= {...flightDefaults, ...game.settings.get(ID,"flightSettings")};
-    const status = el("p",{className:"lr-flight-status"});
-    const board = this.flightGame ? el("canvas",{className:"lr-flight-board",tabindex:"0","aria-label":"Champ de vol de la navi"}) : null;
-    if (board) queueMicrotask(() => { if (board.isConnected) this.flightGame?.mount(board,status); });
-    const toggle=button("⚙ Paramètres",()=>{
-      this.flightGame?.pause(true);
-      this.flightPanel=true;
-      this.render();
-    });
-    const title=heading("VEX / NAVI D’EXTRACTION","Approche de " + this.contract.area);
-    if(this.flightPanel)return el("div",{className:"lr-wrap lr-flight"},title,this.flightConsole(settings,()=>{
-      this.flightPanel=false;
-      this.flightGame?.pause(false);
-      this.render();
-    }));
-    return el("div",{className:"lr-wrap lr-flight"},
-      el("div",{className:"lr-row lr-flight-title"},title,toggle),
-      board ? el("div",{className:"lr-flight-frame"},board,status) :
-        el("article",{className:"lr-card"},
-          el("p",{},"Évite les cargos lourds et lents, les Navis civiles et les petits drones très rapides. Chaque impact endommage la coque et dégrade l’état du client."),
-          button("Prendre les commandes",()=>{
-            this.flightGame=new FlightGame(this.contract,this.run.seed,asset("navi-secours.png"),result=>this.finishFlight(result),settings);
-            this.flightGame.trafficFactor = modeFor(this.run).traffic;
-            this.render();
-          },{kind:primary})),
-      el("p",{className:muted},"Flèches ou ZQSD pour piloter. Clique ou touche une destination, ou fais glisser pour ajuster le cap. Relâche les touches un peu avant de t’arrêter."));
-  }
-
-  finishFlight({hits,crashed}) {
-    this.flightGame?.close();
-    this.flightGame=null;
-    return this.transaction(()=>{
-      const previous=this.run.flight?.misses ?? 0;
-      this.run.flight={misses:previous+hits};
-      if(crashed){report(this.run,this.contract,false,"La navi n’a pas atteint le point d’insertion.");return;}
-      const roster=(this.run.crew??CREW.slice(0,3).map(unit=>unit.id)).map(id=>CREW.find(unit=>unit.id===id)).filter(Boolean);
-      this.run.tactical=buildMission(this.contract,this.run.seed,previous+hits,roster.map(unit=>deploy(this.run,unit)));
-      this.run.phase="tactical";
-      this.mode="move";
+  finishPrep() {
+    if (this.busy || this.run.phase !== "flight") return;
+    clearInterval(this.prepTimer);
+    return this.transaction(() => {
+      this.run.tactical = insertTeam(this.run, this.contract);
+      this.run.phase = "tactical";
+      this.mode = "move";
       this.group = [];
-      this.selected=roster[0].id;
+      this.selected = this.run.tactical.team[0].id;
     });
   }
 
@@ -934,17 +1253,42 @@ export class SoloGame {
   selectUnit(unit) {
     if (this.busy || this.encounter.pendingTriage || (this.encounter.order && this.member?.id !== unit.id)) return;
     this.group = [];
+    if (this.tour) this.tour.unit = unit.id;
     this.selected = unit.id;
     this.mode = "move";
+    this.native.fit(this.encounter, { force: true, keepZoom: true, unit });
     this.render();
     this.root.querySelector('[data-unit="' + unit.id + '"]')?.focus({ preventScroll: true });
   }
 
   selectMode(mode) {
     if (this.busy || this.encounter.pendingTriage) return;
+    const scrollTop = this.root.querySelector(".lr-page")?.scrollTop;
+    if (this.tour) this.tour.command = true;
+    if (this.tour && mode === "aim") this.tour.aimed = true;
     this.mode = mode;
     this.render();
-    this.root.querySelector('[data-mode="' + mode + '"]')?.focus({ preventScroll: true });
+    const selected = this.root.querySelector('[data-mode="' + mode + '"]');
+    if (selected && scrollTop) selected.closest(".lr-page").scrollTop = scrollTop;
+    selected?.focus({ preventScroll: true });
+    selected?.scrollIntoView({ block: "nearest" });
+  }
+
+  cycleCombatMode(event) {
+    if (this.busy || event.ctrlKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    const modes = [...event.currentTarget.querySelectorAll("button[data-mode]:enabled")].map(b => b.dataset.mode);
+    if (modes.length < 2) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // Group small trackpad deltas across renders.
+    const direction = Math.sign(event.deltaY);
+    if (event.timeStamp - this.lastModeWheel > 180 || Math.sign(this.modeDelta) !== direction) this.modeDelta = 0;
+    this.lastModeWheel = event.timeStamp;
+    this.modeDelta += event.deltaMode ? direction * 40 : event.deltaY;
+    if (Math.abs(this.modeDelta) < 40) return;
+    this.modeDelta = 0;
+    const index = modes.indexOf(this.mode);
+    this.selectMode(modes[index < 0 ? 0 : (index + direction + modes.length) % modes.length]);
   }
 
   moveAllowance(unit) {
@@ -966,17 +1310,17 @@ export class SoloGame {
     return this.member ? [this.member] : [];
   }
 
-  tacticalSelection() {
+  tacticalSelection(mode = this.mode) {
     const t = this.encounter;
     const member = this.member;
     const visible = visibleCells(t);
     const party = this.party;
     if (t.pendingTriage) return { party, visible, movement: [], targets: [] };
-    const paths = this.mode === "move"
+    const paths = mode === "move"
       ? party.map(unit => reachable(t, unit, this.moveAllowance(unit), this.native.canStep)) : [];
     const movement = paths.length ? [...paths[0].keys()].filter(pos => visible.has(pos)
       && paths.every(path => path.has(pos)) && party.some(unit => unit.pos !== pos)) : [];
-    const targets = this.mode !== "move" && this.canFire(member, this.mode === "aim")
+    const targets = mode !== "move" && this.canFire(member, mode === "aim")
       ? t.enemies.filter(unit => visible.has(unit.pos) && canShoot(t, member, unit) && this.native.clearShot(member, unit)) : [];
     return { party, visible, movement, targets };
   }
@@ -985,13 +1329,22 @@ export class SoloGame {
     return nearbyVictims(this.encounter, member).map(v => {
       const label = "Victime " + v.number;
       if (!v.identified) return button("Identifier · " + label, () =>
-        this.transaction(() => identifyVictim(this.encounter, this.member, v.id)), { kind: primary });
+        this.transaction(() => identifyVictim(this.encounter, this.member, v.id)), { kind: primary, "data-identify": true });
       const client = v.id === "client";
       const decide = stabilize => this.transaction(() => resolveVictim(this.run, this.member, v.id, stabilize));
       const disabled = !this.canAct(member);
       return el("div", { className: "lr-actions" },
-        el("strong", {}, label + (client ? " · Client assuré" : v.insured ? " · Assurance Trauma Team" : " · Sans assurance")),
-        client ? button("Stabiliser avec " + member.name, () => this.stabilize()) :
+        el("p", {
+          className: "lr-victim-identity",
+          "data-client": client ? "true" : "false",
+          role: "status"
+        },
+        el("strong", {}, client ? "Client confirmé" : "Pas le client"),
+        el("span", {}, client
+          ? this.contract.client + " correspond au contrat."
+          : "Cette victime n’est pas " + this.contract.client + ".")),
+        el("strong", {}, label + (v.insured ? " · Assuré" : " · Non-assuré")),
+        client ? button("Stabiliser avec " + member.name, () => this.stabilize(), { kind: primary, "data-stabilize": true }) :
         button("Stabiliser" + (v.insured ? " · Aucun frais" : " · −" + victimFee + " €$ · +1d6 humanité par agent"), () => decide(true), { disabled }),
         button("Ne pas stabiliser · " + (v.insured ? "−" + victimFee + " €$ · " : "") + "−1d6 humanité par agent", () => decide(false), { disabled }));
     });
@@ -999,15 +1352,21 @@ export class SoloGame {
 
   tactical() {
     if (!this.nativeView) return el("div", { className: "lr-wrap" },
-      heading(this.contract.area, "Scène de mission"),
+      heading(this.contract.area, t.gangName ? "Scène · " + t.gangName : "Scène de mission"),
       button("Ouvrir la scène", () => this.transaction(() => {}), { kind: primary }));
     const t = this.encounter;
     const member = this.member;
-    if (t.pendingTriage) return el("div", { className: "lr-tactical" },
-      el("aside", { className: "lr-ops" },
-        heading(member.name, "Décision médicale"),
-        el("p", {}, "Choisissez les soins avant toute autre action. Ce choix utilise votre action."),
-        this.victimActions(member)));
+    const supply = member && supplies.find(item => item.id === member.supply);
+    if (t.pendingTriage) {
+      const isClient = t.pendingTriage.victim === "client";
+      return el("div", { className: "lr-tactical" },
+        el("aside", { className: "lr-ops" },
+          heading(member.name, isClient ? "Client identifié" : "Autre victime"),
+          el("p", {}, isClient
+            ? "Le contrat correspond. Choisissez les soins avant toute autre action. Ce choix utilise votre action."
+            : "Ce n’est pas le client recherché. Choisissez les soins avant toute autre action. Ce choix utilise votre action."),
+          this.victimActions(member)));
+    }
     const remaining = roundsRemaining(t);
     const maneuver = this.obstacleAt(this.obstacleOptions()[0]);
     const protectedAgainst = member && t.order ? t.enemies.filter(enemy =>
@@ -1015,37 +1374,46 @@ export class SoloGame {
       && this.native.clearShot(enemy, member)) : [];
     const carrier = t.team.find(unit => unit.id === t.carrier);
     const client = t.victims?.find(v => v.id === "client");
-    const canLift = client?.stabilized !== null && !carrier && t.found && member && this.canAct(member) && distance(member.pos,t.client,t) <= 1;
+    const retreat = retreatReason(t);
+    const canDrop = Boolean(member && carrier === member);
+    const canLift = t.integrity > 0 && client?.stabilized !== null && t.found && member && this.canAct(member) && carrier !== member
+      && distance(member.pos, carrier ? carrier.pos : t.client, t) <= 1;
     const extractionReady = canExtract(t);
     const immediate = canExtractHere(t);
     const party = this.party;
-    const canCare = !client && isMedic(member) && t.found && this.canAct(member) && !t.medicineUsed
+    const canCare = t.integrity > 0 && !client && isMedic(member) && t.found && this.canAct(member) && !t.medicineUsed
       && distance(member.pos,carrier?.pos??t.client,t) <= 1;
     return el("div", { className: "lr-tactical" },
       el("aside", { className: "lr-ops" },
         t.order ? el("strong", { className: "lr-contact" }, "Contact !") : null,
-        heading(this.contract.area + (t.order ? "  /  ROUND " + t.round : "  /  EXPLORATION"), this.contract.client),
-        el("h2", {}, !t.found ? (t.victims ? "Identifiez les victimes avec un médecin" : "Localiser le client") : !carrier ? "Rejoindre le client" : extractionReady ? "Embarquement disponible" : "Revenir près de la Navi"),
-        el("p", { className: muted }, "Intégrité " + t.integrity + " %"),
-        bar(t.integrity, "Intégrité du client"),
-        remaining === null ? null : el("div", { className: "lr-round-limit", "data-critical": String(remaining <= 3) },
-          el("strong", {}, remaining === 1 ? "Dernier tour avant la mort du client" : remaining + " tours avant la mort du client"),
-          el("progress", { max: t.roundLimit, value: remaining, "aria-label": "Tours avant la mort du client" })),
+        el("header", { className: "lr-heading" },
+          el("p", { className: "lr-ops-status" },
+            el("span", {}, this.contract.area),
+            el("span", {}, t.order ? "Round " + t.round : "Exploration")),
+          el("h1", {},
+            this.contract.priority ? el("span", {
+              className: "lr-contract-tier",
+              "data-tier": this.contract.priority.toLowerCase()
+            }, this.contract.priority) : null,
+            this.contract.client)),
+        el("h2", {}, t.integrity <= 0 ? "Repli vers la Navi" : !t.found ? (t.victims ? "Identifiez les victimes avec un médecin" : "Localiser le client") : !carrier ? "Rejoindre le client" : extractionReady ? "Embarquement disponible" : "Revenir près de la Navi"),
+        clientVitalBar(t, remaining),
+        retreat ? el("p", {}, retreat + " Un survivant doit rejoindre la Navi pour évacuer l’équipe.") : null,
         el("div", { className: "lr-unit-list" }, t.team.map((unit, index) =>
-          button((index + 1) + "  " + unit.name + " · " + unit.hp + "/" + unit.maxHp + " PS" +
-            (t.carrier === unit.id ? "  + client" : ""),
+          button([ (index + 1) + "  " + unit.name +
+            (t.carrier === unit.id ? "  + client" : ""), gauge("PV de " + unit.name, "heart-pulse", unit.hp, unit.maxHp, "health") ],
             () => this.selectUnit(unit), { disabled: unit.hp <= 0 || (t.order && unit.id !== member?.id),
-              kind: party.includes(unit) ? "lr-selected" : "", "data-unit": unit.id })
+              kind: party.includes(unit) ? "lr-selected" : "", "data-unit": unit.id, title: supplies.find(item => item.id === unit.supply)?.name })
         )),
-        member ? el("div", { className: "lr-actions" },
-          el("h3", {}, party.length > 1 ? party.length + " agents · destination commune" : member.weapon + " · " + member.ammo + "/" + member.maxAmmo),
-          button("Déplacer [M] · " + Math.min(...party.map(unit => this.moveAllowance(unit))) + " cases", () => this.selectMode("move"),
-            { kind: this.mode === "move" ? "lr-selected" : "", "data-mode": "move" }),
-          t.order ? button("Tir [T] · " + shotsAvailable(member) + " restant(s)", () => this.selectMode("shot"),
-            { kind: this.mode === "shot" ? "lr-selected" : "", disabled: !this.canFire(member, false), "data-mode": "shot" }) : null,
+        member ? el("div", { className: "lr-actions", onwheel: event => this.cycleCombatMode(event) },
+          el("h3", {}, party.length > 1 ? party.length + " agents · destination commune" : [member.weapon, magazine(member)]),
+          button(["Déplacer [M]", marks("Cases", "person-running", Math.min(...party.map(unit => this.moveAllowance(unit))))], () => this.selectMode("move"),
+            { kind: this.mode === "move" ? "lr-selected" : "", "data-mode": "move", title: "Clic gauche sur un allié pour le sélectionner. Clic droit sur une case bleue pour avancer." }),
+          t.order ? button(["Tir [T]", marks("Tirs restants", "crosshairs", shotsAvailable(member))], () => this.selectMode("shot"),
+            { kind: this.mode === "shot" ? "lr-selected" : "", disabled: !this.canFire(member, false), "data-mode": "shot", title: "Clic droit sur une cible pour tirer." }) : null,
           t.order ? button("Tir à la tête", () => this.selectMode("aim"),
-            { kind: this.mode === "aim" ? "lr-selected" : "", disabled: !this.canFire(member, true), "data-mode": "aim" }) : null,
-          button("Recharger [R]", () => this.reload(), { title: "Recharger consomme toute l’action de cet agent.", disabled: !this.canAct(member) || member.ammo >= member.maxAmmo || !member.reserve }),
+            { kind: this.mode === "aim" ? "lr-selected" : "", disabled: !this.canFire(member, true), "data-mode": "aim", title: "Clic droit sur une cible pour tirer." }) : null,
+          button("Recharger [R]", () => this.reload(), { "data-reload": true, title: "Recharger consomme toute l’action de cet agent.", disabled: !this.canAct(member) || member.ammo >= member.maxAmmo || !member.reserve }),
           member.ref >= 8 ? el("span", {
             className: "lr-badge",
             title: "À chaque tir reçu, le jeu compare le SD de portée au jet d’esquive et garde le score le plus élevé."
@@ -1055,16 +1423,26 @@ export class SoloGame {
             title: "Obstacle adjacent entre vous et le tireur. Un tir de flanc peut contourner le couvert."
           }, "Couvert +" + COVER + " face à " + protectedAgainst.map(enemy => enemy.name).join(", ")) : null,
           maneuver ? el("span", { className: "lr-badge" },
-            "Cliquez sur l’obstacle en jaune pour le " + (maneuver.push ? "pousser" : "franchir") + " · 1 action") : null,
+            "Faites un clic droit sur l’obstacle en jaune pour le " + (maneuver.push ? "pousser" : "franchir") + " · 1 action") : null,
+          fieldCareTargets(t, member).map(ally => button(
+            "Soigner " + ally.name + " · +" + fieldCareGain(ally) + " PV · " + (t.freeCare || member.freeCare ? "Kit gratuit" : fieldCareCost + " €$"),
+            () => this.tacticalAction(async () => {
+              const patient = treatAlly(this.run, this.member, ally.id);
+              if (patient) await this.native.applyCare(patient);
+            }), { disabled: !t.freeCare && !member.freeCare && this.run.credits < fieldCareCost,
+              title: "1 action · Solde de l’équipe : " + this.run.credits + " €$" })),
           this.victimActions(member),
-          canLift ? button("Prendre le client", () => this.lift(), { kind: primary }) : null,
-          canCare ? button("Stabiliser avec " + member.name, () => this.stabilize()) : null
+          canDrop ? button("Poser le client", () => this.drop(), { "data-drop": true }) : null,
+          canLift ? button(carrier ? "Prendre le client (de : " + carrier.name + ")" : "Prendre le client", () => this.lift(), { kind: primary, "data-lift": true }) : null,
+          canCare ? button("Stabiliser avec " + member.name, () => this.stabilize(), {"data-stabilize":true}) : null
         ) : null,
-        extractionReady ? button(immediate ? "Extraction" : "Embarquer le client", () => this.beginCare(), { kind: primary }) : null,
+        extractionReady ? button(immediate ? "Extraction" : "Embarquer le client", () => this.beginCare(), { kind: primary, "data-extract": true }) : null,
+        retreat ? button("Extraction d’urgence", () => this.retreat(), { "data-retreat": true, disabled: !canRetreat(t) }) : null,
+        canAbandon(t) ? button("Abandonner la mission", () => this.abandon(), { "data-abandon": true }) : null,
         t.grenade ? badge("Grenade · quittez la zone rouge avant le prochain tour de " +
           t.enemies.find(enemy => enemy.id === t.grenade.source)?.name) : null,
-        button(t.order ? "Fin du tour" : "Fin du tour d’équipe", () => this.endMissionTurn(), { kind: primary }),
-        el("p", { className: muted }, "Molette pour zoomer · ZQSD ou bords pour défiler · Début pour recentrer"),
+        button(t.order ? "Fin du tour [Espace]" : "Fin du tour d’équipe [Espace]", () => this.endMissionTurn(), { kind: primary, "data-end": true }),
+        el("p", { className: muted }, (t.order ? "Molette sur les actions pour changer de mode · " : "") + "Molette sur la carte pour zoomer · ZQSD ou bords pour défiler · Début pour recentrer"),
         el("ol", { className: "lr-log", "aria-label": "Journal tactique", role: "log" }, t.log.map(entry => el("li", {}, entry)))
       ),
       member ? el("div", { className: "lr-active-member" },
@@ -1072,11 +1450,21 @@ export class SoloGame {
         el("div", { className: "lr-member-details" },
           el("div", { className: "lr-member-identity" },
             el("strong", {}, member.name), el("span", {}, member.role)),
-          el("div", {}, member.hp + "/" + member.maxHp + " PS · Humanité " + humanityOf(this.run,member.id) + " · " + this.moveAllowance(member) + " cases" +
-            (carrier === member ? " · Porte le client" : "")),
-          el("progress", { value: member.hp, max: member.maxHp, "aria-label": "Santé de " + member.name }),
+          vitals(member.hp, member.maxHp, humanityOf(this.run, member.id)),
+          marks("Cases", "person-running", this.moveAllowance(member)),
+          carrier === member ? "Porte le client" : null,
           el("div", {}, member.weapon),
-          member.maxAmmo ? el("div", {}, "Chargeur " + member.ammo + "/" + member.maxAmmo + " · Réserve " + member.reserve) : null,
+          magazine(member),
+          ammunitionReserve(member),
+          supply ? el("div", { className: "lr-member-supply" },
+            el("div", { className: "lr-member-supply-title" },
+              el("i", { className: "fa-solid fa-" + supply.icon, "aria-hidden": "true" }),
+              el("strong", {}, supply.name),
+              supply.id === "care" && !member.freeCare ? el("span", { className: "lr-member-supply-used" }, "Utilisé") : null),
+            el("div", { className: "lr-member-supply-effect" },
+              supply.detail,
+              supply.cost ? el("em", {}, " · " + supply.cost) : null)
+          ) : null,
           el("div", { className: "lr-member-status" },
             this.canAct(member) ? "Action disponible" : t.order && shotsAvailable(member) ? "Second tir disponible" : "Action utilisée")
         )
@@ -1092,18 +1480,33 @@ export class SoloGame {
       return obstacleAction(this.encounter, this.member, pos);
   }
 
+  enemyAt(pos) {
+    if (pos == null || !this.encounter?.enemies) return null;
+    const visible = this.native?.visible ?? visibleCells(this.encounter);
+    if (!visible.has(pos)) return null;
+    return this.encounter.enemies.find(enemy => isEnemyActive(enemy) && enemy.pos === pos) ?? null;
+  }
+
   canvasInput() {
     let start, box;
     const tip = this.native.positionTip = el("div", { className: "lr-position-tip" },
       el("strong", {}, "Position de tir conseillée"),
       "Cette case offre le meilleur compromis entre la facilité de toucher une cible et le risque de riposte des ennemis visibles.");
     const advice = [...tip.childNodes];
+    let shownEnemyKey = null;
     const leave = () => {
+      shownEnemyKey = null;
+      tip.classList.remove("lr-enemy-tip");
+      tip.style.removeProperty("--enemy-color");
       tip.remove();
       this.native.stopScroll();
     };
     const layer = el("div", { className: "lr-canvas-click", "aria-hidden": "true",
-      oncontextmenu: event => event.preventDefault(),
+      oncontextmenu: event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!start && !box && event.button === 2) this.handleCanvasClick(event);
+      },
       ondblclick: event => event.preventDefault(),
       onwheel: event => {
         tip.remove();
@@ -1125,16 +1528,49 @@ export class SoloGame {
       onpointermove: event => {
         if (!this.busy && !start && !event.buttons && event.pointerType === "mouse") {
           const pos = this.native.cellAt(event.clientX, event.clientY);
-          const action = this.obstacleAt(pos);
-          if (action || (pos != null && pos === this.native.recommendedCell)) {
-            if (action) tip.textContent = (action.push ? "Pousser d’une case" : "Franchir l’obstacle") + " · 1 action";
-            else if (tip.firstChild !== advice[0]) tip.replaceChildren(...advice);
+          const enemy = this.enemyAt(pos);
+          const action = !enemy && this.obstacleAt(pos);
+          if (enemy || action || (pos != null && pos === this.native.recommendedCell)) {
+            if (enemy) {
+              const enemyKey = enemy.id + ":" + enemy.hp + ":" + enemy.maxHp + ":" + Boolean(enemy.fleeing);
+              if (shownEnemyKey !== enemyKey) {
+                shownEnemyKey = enemyKey;
+                const weapons = enemyWeaponLabels(enemy).join(" · ");
+                const health = enemyHealthStatus(enemy);
+                const nodes = [el("strong", {}, enemy.name || "Ennemi")];
+                nodes.push(el("div", {
+                  className: "lr-enemy-health",
+                  role: "img",
+                  "aria-label": health.label,
+                  style: "--enemy-health-color:" + health.css
+                },
+                  el("span", { className: "lr-enemy-health-track", "aria-hidden": "true" },
+                    el("span", { className: "lr-enemy-health-fill", style: "width:" + (health.ratio * 100).toFixed(1) + "%" }))));
+                if (enemy.fleeing) nodes.push(el("div", { className: "lr-enemy-fleeing" }, "En fuite"));
+                if (weapons) nodes.push(el("div", {}, weapons));
+                tip.replaceChildren(...nodes);
+                tip.classList.add("lr-enemy-tip");
+                if (enemy.color) tip.style.setProperty("--enemy-color", enemy.color);
+                else tip.style.removeProperty("--enemy-color");
+              }
+            } else {
+              shownEnemyKey = null;
+              tip.classList.remove("lr-enemy-tip");
+              tip.style.removeProperty("--enemy-color");
+              if (action) tip.textContent = "Clic droit · " + (action.push ? "Pousser d’une case" : "Franchir l’obstacle") + " · 1 action";
+              else if (tip.firstChild !== advice[0]) tip.replaceChildren(...advice);
+            }
             if (!tip.isConnected) layer.append(tip);
             const rect = layer.getBoundingClientRect();
             const x = event.clientX - rect.left, y = event.clientY - rect.top;
             tip.style.left = Math.max(0, Math.min(x + 16, rect.width - tip.offsetWidth)) + "px";
             tip.style.top = (y + 22 + tip.offsetHeight > rect.height ? y - tip.offsetHeight - 12 : y + 22) + "px";
-          } else tip.remove();
+          } else {
+            shownEnemyKey = null;
+            tip.classList.remove("lr-enemy-tip");
+            tip.style.removeProperty("--enemy-color");
+            tip.remove();
+          }
         }
         if (!start || !event.isPrimary) return;
         const dx = event.clientX - start.x, dy = event.clientY - start.y;
@@ -1160,7 +1596,7 @@ export class SoloGame {
         if (box && !this.busy && !this.encounter.pendingTriage) {
           const agents = this.native.agentsInBox(this.encounter, start, { x: event.clientX, y: event.clientY });
           this.group = agents.map(unit => unit.id);
-          this.selected = this.group[0] ?? this.selected;
+          this.selected = this.group[0] ?? null;
           this.mode = "move";
           this.render();
         }
@@ -1170,28 +1606,52 @@ export class SoloGame {
     return layer;
   }
 
+  clearExplorationSelection() {
+    if (this.encounter.order || !this.party.length) return;
+    this.selected = null;
+    this.group = [];
+    this.mode = "move";
+    this.render();
+  }
+
   handleCanvasClick(event) {
     if (this.busy || !this.nativeView || this.encounter.pendingTriage) return;
     const pos = this.native.cellAt(event.clientX, event.clientY);
-    if (pos === null) return;
-    const { movement, targets } = this.tacticalSelection();
-    const allies = this.encounter.team.filter(unit => unit.pos === pos && unit.hp > 0);
-    const target = targets.find(unit => unit.pos === pos);
-    if (target) void this.fire(target);
-    else if (this.obstacleAt(pos)) void this.tacticalAction(async () => {
+    if (event.button !== 0 && event.button !== 2) return;
+    if (pos === null) return this.clearExplorationSelection();
+    if (event.button === 0) {
+      const allies = this.encounter.team.filter(unit => unit.pos === pos && unit.hp > 0);
+      if (allies.length) {
+        const current = allies.findIndex(unit => unit.id === this.selected);
+        this.selectUnit(allies[(current + 1) % allies.length]);
+        return;
+      }
+      if (this.mode === "move" && !this.encounter.order && !this.tacticalSelection().movement.includes(pos)) {
+        this.clearExplorationSelection();
+      }
+      return;
+    }
+    if (this.mode !== "move") {
+      const target = this.tacticalSelection().targets.find(unit => unit.pos === pos);
+      if (target) void this.fire(target);
+      return;
+    }
+    if (!this.party.length) return;
+    if (this.obstacleAt(pos)) void this.tacticalAction(async () => {
       const t = this.encounter, member = this.member;
       const action = this.obstacleAt(pos);
       if (!action || !useObstacle(t, member, pos)) return;
       await this.native.faceUnit(t, member, member.rotation);
       if (action.push) await this.native.pushObstacle(t, pos, action.dest);
+      if (this.tour) {
+        if (action.push) this.tour.pushed = true;
+        else this.tour.vaulted = true;
+      }
       log(t, member.name + (action.push ? " pousse l’obstacle." : " franchit l’obstacle."));
       scout(t);
     });
-    else if (movement.includes(pos)) void this.moveTo(pos);
-    else if (allies.length) {
-      const current = allies.findIndex(unit => unit.id === this.selected);
-      this.selectUnit(allies[(current + 1) % allies.length]);
-    }
+    else if (this.tacticalSelection().movement.includes(pos)) void this.moveTo(pos);
+    else this.clearExplorationSelection();
   }
 
   async travel(party, pos) {
@@ -1203,12 +1663,12 @@ export class SoloGame {
       if (!route.length) return;
       const unit = party[i];
       unit.inCover = false;
+      delete unit.lean;
       await this.native.move(t, unit, route);
       unit.pos = route.at(-1);
       if (!unit.enemy) unit.movement -= route.length * (t.carrier === unit.id ? 2 : 1);
     }));
     scout(t);
-    this.native.fit(t, { immediate: true });
     await this.native.syncEnemyVisibility(t);
     this.native.mark(t, this.party, [], []);
   }
@@ -1217,7 +1677,18 @@ export class SoloGame {
     return this.tacticalAction(async () => {
       const member = this.member;
       if (!member || !visibleCells(this.encounter).has(pos)) return;
+      const start = member.pos;
       await this.travel(this.party, pos);
+      if (this.tour && member.pos !== start) {
+        if (this.encounter.order) this.tour.positioned = true;
+        else {
+          if (this.tour.round !== this.encounter.round) {
+            this.tour.round = this.encounter.round;
+            this.tour.moved = new Set();
+          }
+          this.tour.moved.add(member.id);
+        }
+      }
     });
   }
 
@@ -1226,6 +1697,7 @@ export class SoloGame {
       const unit = this.member;
       if (!unit || !this.canAct(unit) || !await this.native.reload(unit)) return;
       unit.action = false;
+      if (this.tour) this.tour.reloaded = true;
       log(this.encounter, unit.name + " recharge.");
     });
   }
@@ -1233,11 +1705,26 @@ export class SoloGame {
   lift() {
     return this.tacticalAction(() => {
       const t = this.encounter, member = this.member;
-      if (!member || !this.canAct(member) || t.carrier || !t.found || distance(member.pos,t.client,t) > 1) return;
+      const from = t.team.find(unit => unit.id === t.carrier);
+      if (t.integrity <= 0 || !member || !this.canAct(member) || from === member || !t.found || distance(member.pos, from ? from.pos : t.client, t) > 1) return;
       if (t.victims?.some(v => v.id === "client" && v.stabilized === null)) return;
       member.action = false;
       t.carrier = member.id;
-      log(t, member.name + " porte le client. Rejoignez le point d’extraction.");
+      log(t, from
+        ? member.name + " prend le client des mains de " + from.name + ". Rejoignez le point d’extraction."
+        : member.name + " porte le client. Rejoignez le point d’extraction.");
+    });
+  }
+
+  drop() {
+    return this.tacticalAction(() => {
+      const t = this.encounter, member = this.member;
+      if (!member || t.carrier !== member.id) return;
+      t.carrier = null;
+      t.client = member.pos;
+      const client = t.victims?.find(v => v.id === "client");
+      if (client) client.pos = member.pos;
+      log(t, member.name + " pose le client.");
     });
   }
 
@@ -1245,7 +1732,7 @@ export class SoloGame {
     return this.transaction(async () => {
       const t = this.encounter, medic = this.member;
       const carrier = t.team.find(unit => unit.id === t.carrier);
-      if (!isMedic(medic) || medic.hp <= 0 || !t.found || !this.canAct(medic) || t.medicineUsed ||
+      if (t.integrity <= 0 || !isMedic(medic) || medic.hp <= 0 || !t.found || !this.canAct(medic) || t.medicineUsed ||
           distance(medic.pos,carrier?.pos??t.client,t) > 1) return;
       if (t.victims && !nearbyVictims(t, medic).some(v => v.id === "client" && v.identified)) return;
       const result = await this.native.stabilize(medic);
@@ -1273,16 +1760,32 @@ export class SoloGame {
     });
   }
 
-  async resolveShot(t, attacker, target, aimed) {
-    const result = await this.native.strike(t, attacker, target, aimed, attacker.enemy ? modeFor(this.run).accuracy : 0);
+  async resolveShot(t, attacker, target, aimed, preferMelee = false) {
+    const carryingClient = !target.enemy && t.carrier === target.id;
+    const result = await this.native.strike(t, attacker, target, aimed, attacker.enemy ? modeFor(this.run).accuracy : 0, preferMelee);
     if (!result) return null;
-    const outcome = result.damage ? result.hpLoss + " dégâts." : "tir manqué.";
+    const outcome = result.damage ? result.hpLoss + " dégâts." : (result.melee ? "attaque manquée." : "tir manqué.");
     log(t, attacker.name + " → " + target.name + (result.penalty ? " · précision −" + result.penalty : "") + (result.cover ? " · couvert +" + result.cover : "") + (attacker.enemy ? " · " : " (" + result.attack + " / SD " + result.defense + ") · ") + outcome);
-    this.recordDamage(t, target, result.hpLoss);
+    if (carryingClient && !result.melee && result.hpLoss > 0) {
+      await this.damageClient(t, result.hpLoss, "Tir sur " + target.name);
+    }
+    await this.recordDamage(t, target, result.hpLoss);
     return result;
   }
 
-  recordDamage(t, target, hpLoss) {
+  async damageClient(t, amount, sourceLabel) {
+    if (!t || t.integrity <= 0 || !(amount > 0)) return 0;
+    const loss = applyClientDamage(t, amount);
+    if (!loss) return 0;
+    await this.native.syncClientHealth?.(t.integrity);
+    log(t, sourceLabel + " → client · −" + loss + " % intégrité (" + t.integrity + " %).");
+    if (t.integrity <= 0) {
+      log(t, "Client décédé. Rejoignez la Navi pour une extraction d’urgence.");
+    }
+    return loss;
+  }
+
+  async recordDamage(t, target, hpLoss) {
     if (hpLoss > 0) {
       this.audio.pain(target);
       t.stains = [...new Set([...(t.stains ?? []), target.pos])];
@@ -1290,7 +1793,12 @@ export class SoloGame {
     if (target.hp <= 0 && t.carrier === target.id) {
       t.carrier = null;
       t.client = target.pos;
+      const client = t.victims?.find(v => v.id === "client");
+      if (client) client.pos = target.pos;
       log(t, "Le client est au sol.");
+    }
+    if (needsMoraleCheck(target, hpLoss)) {
+      resolveMoraleCheck(t, target, await d10());
     }
   }
 
@@ -1300,11 +1808,15 @@ export class SoloGame {
     await this.native.animateExplosion(t, pos, () => this.audio.explosion());
     const roll = await new foundry.dice.Roll("6d6").evaluate();
     log(t, "Explosion de la grenade · " + roll.total + " avant armure.");
+    const clientPos = clientPosition(t);
     for (const target of units(t)) {
       if (target.hp <= 0 || !inBlast(t, pos, target.pos)) continue;
       const loss = await this.native.blastDamage(source, target, roll.total);
-      this.recordDamage(t, target, loss);
+      await this.recordDamage(t, target, loss);
       log(t, "Grenade → " + target.name + " · " + loss + " dégâts.");
+    }
+    if (t.integrity > 0 && clientPos != null && inBlast(t, pos, clientPos)) {
+      await this.damageClient(t, roll.total, "Grenade");
     }
   }
 
@@ -1338,7 +1850,7 @@ export class SoloGame {
     }
     if (t.order) return;
     const groups = new Map();
-    for (const unit of units(t).filter(unit => unit.hp > 0)) {
+    for (const unit of units(t).filter(unit => unit.hp > 0 && !unit.fled)) {
       const score = unit.ref + (unit.kit?.bonus.initiative??0) + await d10();
       if (!groups.has(score)) groups.set(score, []);
       groups.get(score).push(unit.id);
@@ -1369,10 +1881,10 @@ export class SoloGame {
     const t = this.encounter;
     if (!t.order) return;
     const participants = new Map(units(t).map(unit => [unit.id, unit]));
-    while (t.integrity > 0 && t.team.some(unit => unit.hp > 0)) {
+    while (t.team.some(unit => unit.hp > 0)) {
       if (next && ++t.turn >= t.order.length) {
         t.turn = 0;
-        if (!await this.nextMissionRound()) return;
+        await this.nextMissionRound();
       }
       next = true;
       const unit = participants.get(t.order[t.turn].id);
@@ -1382,26 +1894,48 @@ export class SoloGame {
         if (!t.team.some(member => member.hp > 0)) break;
         if (!hasContact(t)) return;
       }
-      if (unit.hp <= 0) continue;
+      if (unit.hp <= 0 || unit.fled) continue;
       if (!unit.enemy) {
         this.selected = unit.id;
         this.mode = "move";
+        this.native.fit(t, { force: true, keepZoom: true, unit });
         log(t, "Round " + t.round + " · " + unit.name);
         return;
       }
+      if (visibleCells(t).has(unit.pos)) {
+        this.native.fit(t, { force: true, keepZoom: true, unit });
+      }
       await this.enemyAction(t, unit);
+      if (!t.grenade && !hasContact(t)) return;
     }
     report(this.run, this.contract, false, "L’équipe a été neutralisée.");
   }
 
   async nextMissionRound() {
-    if (advanceMissionRound(this.encounter)) {
-      await this.fireTurret(this.encounter);
-      return true;
+    const t = this.encounter;
+    if (!advanceMissionRound(t)) {
+      await this.native.syncClientHealth(0);
+      log(t, "Client décédé. Rejoignez la Navi pour une extraction d’urgence.");
     }
-    await this.native.syncClientHealth(0);
-    report(this.run, this.contract, false, "Le client est mort avant l’embarquement.");
-    return false;
+    await this.fireTurret(t);
+  }
+
+  async retreat() {
+    const t = this.encounter;
+    if (!canRetreat(t) || !await confirm("Extraction d’urgence",
+      "Évacuer les survivants sans le client ? La mission sera comptée comme un échec sans prime.")) return;
+    if (this.encounter !== t || !canRetreat(t)) return;
+    return this.tacticalAction(() => report(this.run, this.contract, false,
+      retreatReason(t) + " Les survivants ont été évacués par la Navi."));
+  }
+
+  async abandon() {
+    const t = this.encounter;
+    if (!canAbandon(t) || !await confirm("Abandonner la mission",
+      "Abandonner la mission et évacuer l’équipe sans le client ? La mission sera comptée comme un échec sans prime.")) return;
+    if (this.encounter !== t || !canAbandon(t)) return;
+    return this.tacticalAction(() => report(this.run, this.contract, false,
+      "Mission abandonnée. Les survivants ont été évacués par la Navi."));
   }
 
   endMissionTurn() {
@@ -1412,8 +1946,48 @@ export class SoloGame {
   }
 
   async enemyAction(t, enemy) {
-    const choose = () => t.team.filter(member => canShoot(t, enemy, member) && this.native.clearShot(enemy, member))
-      .sort((a, b) => a.hp - b.hp)[0];
+    const hasMelee = this.native.isMelee(enemy);
+    const minAmmo = enemy.minAmmo ?? 1;
+    const hasUsableAmmo = (enemy.ammo ?? 0) >= minAmmo;
+    const canReload = (enemy.reserve ?? 0) > 0 && (enemy.maxAmmo ?? 0) > (enemy.ammo ?? 0);
+    const outOfAmmo = !hasUsableAmmo && !canReload;
+    if (!hasMelee && outOfAmmo && !enemy.fleeing) {
+      enemy.fleeing = true;
+      log(t, enemy.name + " est à court de munitions et prend la fuite !");
+    }
+    if (enemy.fleeing) {
+      enemy.action = true;
+      enemy.inCover = false;
+      if (isBorderCell(t, enemy.pos)) {
+        enemy.fled = true;
+        log(t, enemy.name + " s’enfuit de la zone !");
+        await this.native.syncEnemyVisibility(t);
+        return;
+      }
+      const escape = fleeEnemy(t, enemy, this.native.canStep);
+      if (escape !== undefined && escape !== enemy.pos) {
+        await this.travel([enemy], escape);
+        await this.fireTurret(t);
+        if (enemy.hp <= 0) return;
+        if (isBorderCell(t, enemy.pos)) {
+          enemy.fled = true;
+          log(t, enemy.name + " s’enfuit de la zone !");
+          await this.native.syncEnemyVisibility(t);
+        }
+      } else {
+        log(t, enemy.name + " tente de fuir mais est bloqué.");
+      }
+      return;
+    }
+    const behavior = tacticFor(enemy);
+    const choose = () => {
+      const candidates = t.team.filter(member => canEnemyAttack(t, enemy, member) && this.native.clearShot(enemy, member));
+      if (hasMelee) {
+        const adjacent = candidates.filter(member => isMeleeRange(enemy.pos, member.pos, t));
+        if (adjacent.length) return selectEnemyTarget(t, enemy, adjacent, distance, isMedic, coverBonus);
+      }
+      return selectEnemyTarget(t, enemy, candidates, distance, isMedic, coverBonus);
+    };
     enemy.action = true;
     const clear = (from, to) => this.native.clearShot(from, to);
     if (throwGrenade(t, enemy, clear)) {
@@ -1421,9 +1995,14 @@ export class SoloGame {
       return;
     }
     const initial = choose();
-    const flank = initial && flankTarget(t, enemy, initial, this.native.canStep, clear);
-    const next = flank ?? (initial ? seekCover(t, enemy, this.native.canStep, clear)
-      : advanceEnemy(t, enemy, this.native.canStep));
+    const canMeleeNow = hasMelee && initial && isMeleeRange(enemy.pos, initial.pos, t);
+    const forceMelee = hasMelee && outOfAmmo;
+    const flank = initial && !canMeleeNow && !forceMelee && behavior.flank ? flankTarget(t, enemy, initial, this.native.canStep, clear) : undefined;
+    const coverMove = initial && !canMeleeNow && !forceMelee && behavior.preferCover ? seekCover(t, enemy, this.native.canStep, clear) : undefined;
+    const chargeMove = !initial || (hasMelee && (behavior.charge || forceMelee) && !canMeleeNow);
+    const next = flank !== undefined ? flank
+      : coverMove !== undefined ? coverMove
+      : (chargeMove ? advanceEnemy(t, enemy, this.native.canStep) : undefined);
     if (next !== undefined && next !== enemy.pos) {
       await this.travel([enemy], next);
       await this.fireTurret(t);
@@ -1432,19 +2011,25 @@ export class SoloGame {
     const canShelter = t.team.some(member => canShoot(t, enemy, member) && clear(enemy, member)
       && coverBonus(t, member, { ...enemy, inCover: true }));
     if (!canShelter) enemy.inCover = false;
-    else if (flank === undefined && takeCover(t, enemy)) {
+    else if (behavior.preferCover && flank === undefined && !hasMelee && takeCover(t, enemy)) {
       if (visibleCells(t).has(enemy.pos)) log(t, enemy.name + " se met à couvert.");
+    }
+    if (!hasMelee && !hasUsableAmmo) {
+      if (canReload) {
+        await this.native.reload(enemy);
+      }
       return;
     }
-    if (!enemy.ammo) {
-      await this.native.reload(enemy);
-      return;
-    }
-    for (let i = 0; i < enemy.rof && enemy.ammo; i++) {
-      const target = flank !== undefined && canShoot(t, enemy, initial) && clear(enemy, initial)
+    for (let i = 0; i < enemy.rof; i++) {
+      const target = flank !== undefined && canEnemyAttack(t, enemy, initial) && clear(enemy, initial)
         ? initial : choose();
       if (!target) break;
-      await this.resolveShot(t, enemy, target, false);
+      const useMelee = hasMelee && isMeleeRange(enemy.pos, target.pos, t);
+      if (!useMelee && !hasUsableAmmo) {
+        if (i === 0 && canReload) await this.native.reload(enemy);
+        break;
+      }
+      await this.resolveShot(t, enemy, target, false, useMelee);
     }
   }
 
@@ -1564,7 +2149,7 @@ export class SoloGame {
   finishPulse(intervention, outcome) {
     if (!outcome.timedOut) this.audio?.medicalDevice?.(intervention, true);
     const apply = (run, contract) => {
-      triageStep(run,contract,intervention,outcome);
+      triageStep(run,contract,intervention,{...outcome, guided:Boolean(this.tour && !this.careTrial && contract.tutorials?.care)});
       const result = run.care.message.split(" · ")[0];
       this.audio?.medicalCue(result === "Impulsion synchronisée");
     };
@@ -1588,7 +2173,7 @@ export class SoloGame {
     this.root.focus({preventScroll:true});
     const frame=now=>{
       if(this.carePulse!==pulse || !this.root.isConnected)return;
-      if (pulse.pausedAt != null) {
+      if (pulse.pausedAt != null || pulse.guided) {
         pulse.frame = requestAnimationFrame(frame);
         return;
       }
@@ -1631,7 +2216,9 @@ export class SoloGame {
   pickCareModule(intervention) {
     const pulse=this.carePulse;
     if(this.busy || !pulse || pulse.mode!=="alert")return;
-    if(performance.now()-pulse.started>=pulse.reaction){this.deliverCarePulse(true);return;}
+    if(!pulse.guided && performance.now()-pulse.started>=pulse.reaction){this.deliverCarePulse(true);return;}
+    if (pulse.guided && intervention !== pulse.guided) return;
+    delete pulse.guided;
     pulse.intervention=intervention;
     if(pulse.settings.automatic){
       this.cancelCarePulse();
@@ -1680,7 +2267,7 @@ export class SoloGame {
       el("article", { className: "lr-card" },
         el("p", {}, last.reason),
         this.run.care?.message ? el("p", {}, this.run.care.message) : null,
-        el("p", {}, "Versement · " + last.reward + " €$"),
+        el("p", {}, (last.reward < 0 ? "Malus · " : "Versement · ") + last.reward + " €$"),
         button("Reprendre le récit", () => this.transaction(() => { this.run.phase = "novel"; }), { kind: primary })
       ));
   }
