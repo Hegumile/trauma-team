@@ -13,11 +13,11 @@
 
 Dans **Trauma Team — Ligne rouge**, tu incarnes le nouveau superviseur d’une équipe de Trauma Team à Night City. Tu es responsable des opérations de secours en zone hostile, de la préparation des missions à l’évacuation des clients.
 
-Pour chaque contrat, tu sélectionnes **trois agents parmi six** selon leurs spécialités, tu répartis leur équipement et tu pilotes la Navi jusqu’à la zone d’intervention. Au sol, tu coordonnes les déplacements et les tirs au tour par tour, tu prodigues les soins d’urgence et tu organises l’extraction.
+Pour chaque contrat, tu sélectionnes **trois agents parmi six** selon leurs spécialités et tu répartis leur équipement jusqu’à la zone d’intervention. Au sol, tu coordonnes les déplacements et les tirs au tour par tour, tu prodigues les soins d’urgence et tu organises l’extraction.
 
 Entre les missions, tu dépenses tes primes à l’armurerie et tu découvres l’histoire de ton équipe au fil de dialogues à embranchements.
 
-Cette campagne solo pour **Foundry VTT 14** associe gestion d’équipe, combat tactique et roman visuel dans l’univers de **Cyberpunk RED**.
+Cette campagne solo pour **Foundry VTT 14** associe gestion d’équipe, combat tactique et visual novel dans l’univers de **Cyberpunk**.
 
 ## Installation
 
