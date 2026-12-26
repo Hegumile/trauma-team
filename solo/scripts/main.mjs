@@ -15,6 +15,7 @@ import { checkForUpdate } from "./updates.mjs";
 import { available, button, CampaignEditor, element as el, validateCampaign } from "./editor.mjs";
 import { dialogueParts, discoverTerms } from "./lexicon.mjs";
 import { ID, NativeScene, startLandingNaviFx } from "./native.mjs";
+import { applyTokenOutline } from "./token-outline.mjs";
 import { audioSettings, SoloAudio } from "./audio.mjs";
 import { shotsAvailable } from "./rules.mjs";
 import { armoryView } from "./armory-view.mjs";
@@ -94,6 +95,30 @@ function indicator(label, icon, content, kind = "") {
     el("i", { className: "fa-solid fa-" + icon, "aria-hidden": "true" }), content);
 }
 
+function actionState(unit, encounter) {
+  if (unit.action) return { key: "available", label: "Action disponible", short: "Action prête", icon: "bolt" };
+  if (encounter?.order && shotsAvailable(unit)) return { key: "second-shot", label: "Second tir disponible", short: "2e tir", icon: "crosshairs" };
+  return { key: "used", label: "Action consommée", short: "Consommée", icon: "ban" };
+}
+
+function actionBadge(unit, encounter, className = "lr-action-status") {
+  const state = actionState(unit, encounter);
+  return el("div", { className, "data-action": state.key, role: "status", "aria-label": state.label },
+    el("i", { className: "fa-solid fa-" + state.icon, "aria-hidden": "true" }),
+    el("span", {}, state.label));
+}
+
+function actionPip(unit, encounter) {
+  if (unit.hp <= 0) return null;
+  const state = actionState(unit, encounter);
+  return el("span", { className: "lr-unit-action-pip", "data-action": state.key, title: state.label, "aria-label": state.label },
+    el("i", { className: "fa-solid fa-" + state.icon, "aria-hidden": "true" }));
+}
+
+function actionCostTag(text, kind = "action") {
+  return el("span", { className: "lr-action-cost", "data-cost": kind }, text);
+}
+
 function gauge(label, icon, value, max, kind = "") {
   const ratio = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
   return indicator(label + " · " + value + "/" + max, icon,
@@ -160,6 +185,7 @@ Hooks.once("init", () => {
     if (token.border && token.document.getFlag(ID, "unit") === "navi") {
       token.border.renderable = false;
     }
+    applyTokenOutline(token, ID);
   });
   // Foundry also draws combat history on hover, independently of move({ showRuler: false }).
   const Ruler = CONFIG.Token.rulerClass;
@@ -230,8 +256,8 @@ const row = (...children) => el("div", { className: "lr-row" }, ...children);
 const badge = label => el("span", { className: "lr-badge" }, label);
 const heading = (label, text) => el("header", { className: "lr-heading" }, el("p", {}, label), el("h1", {}, text));
 const asset = path => foundry.utils.getRoute(modulePath + "assets/" + path);
-function cabin(prep) {
-  const elapsed = prep ? Math.max(0, Date.now() - prep.deadline + prep.duration) : 0;
+function cabin(prep, now = Date.now()) {
+  const elapsed = prep ? Math.max(0, now - prep.deadline + prep.duration) : 0;
   return el("div", {className:"lr-cabin", style:"--flight-offset:-" + elapsed + "ms"},
     el("div", {className:"lr-cabin-frame"},
       el("img", {src:asset("navi-agents.png"), alt:"Agents en tenue d’intervention dans la soute de la Navi"})));
@@ -294,7 +320,7 @@ export class SoloGame {
     });
     this.group = [];
     this.selected = CREW[0].id;
-    this.crew = CREW.slice(0, 3).map(unit => unit.id);
+    this.crew = [];
     this.mode = "move";
   }
 
@@ -475,6 +501,7 @@ export class SoloGame {
     else if (event.key.toLowerCase() === "r" && this.member && this.canAct(this.member) && this.member.ammo < this.member.maxAmmo && this.member.reserve) this.reload();
     else if (event.key.toLowerCase() === "m") this.selectMode("move");
     else if (event.key.toLowerCase() === "t") this.selectMode("shot");
+    else if (event.key.toLowerCase() === "g" && this.canThrowGrenade(this.member)) this.selectMode("grenade");
     else if (event.key === " " || event.code === "Space") {
       if (!event.repeat) this.endMissionTurn();
     }
@@ -514,11 +541,11 @@ export class SoloGame {
     if (stage !== "flight") clearInterval(this.prepTimer);
     if (stage !== "care") this.cancelCarePulse();
     if (stage === "tactical" && this.nativeView) {
-      const { party, movement, targets, visible } = this.tacticalSelection();
+      const { party, movement, targets, visible, grenadeCells } = this.tacticalSelection();
       const recommendationCells = this.mode === "move" ? movement
         : this.encounter.order && !this.encounter.grenade && party.length === 1 && shotsAvailable(party[0])
           ? this.tacticalSelection("move").movement : [];
-      this.native.mark(this.encounter, party, movement, targets, visible, this.obstacleOptions(), recommendationCells);
+      this.native.mark(this.encounter, party, movement, targets, visible, this.obstacleOptions(), recommendationCells, grenadeCells);
       if (!this.busy && !this.encounter.pendingTriage && party.length === 1) this.renderCover(party[0]);
     }
     if (!this.busy) this.renderGuide(stage);
@@ -636,6 +663,7 @@ export class SoloGame {
       const fold = button("", () => {
         coverCollapsed.set(pos, !isCollapsed());
         updateFold();
+        if (this.tour) showTutorial(this);
       }, { kind: "lr-cover-fold" });
       const updateFold = () => {
         const collapsed = isCollapsed();
@@ -782,7 +810,7 @@ export class SoloGame {
     if (!inArmory) this.guideKey = key;
     if (this.tour?.key !== key) this.tour = null;
     const open = () => {
-      this.tour = { key };
+      this.tour = phase === "tactical" ? { key, cameraStep: 0, initStep: 0 } : { key };
       showTutorial(this);
     };
     this.root.querySelector(".lr-top .lr-row").prepend(button("Didacticiel", () => {
@@ -868,6 +896,7 @@ export class SoloGame {
             if (this.run && !await confirm("Remplacer la sauvegarde", "Commencer une nouvelle partie efface la progression solo de ce monde.")) return;
             return this.transaction(() => {
               this.run = { ...newRun(this.campaign, mode), campaign: structuredClone(this.campaign) };
+              this.crew = [];
               this.screen = "play";
             });
           }, { kind: this.run ? "" : primary }),
@@ -1190,7 +1219,7 @@ export class SoloGame {
       this.root.querySelector('[data-agent="' + id + '"]')?.focus({preventScroll:true});
     };
     const choose = async id => {
-      if (this.busy || Date.now() >= prep.deadline || this.run.flight !== prep) return;
+      if (this.busy || (this.prepHold ?? Date.now()) >= prep.deadline || this.run.flight !== prep) return;
       await this.transaction(() => {
         const flight = this.run.flight;
         flight.choices ??= Object.fromEntries(crew.map(unit => [unit.id, supplyFor(flight, unit).id]));
@@ -1200,7 +1229,7 @@ export class SoloGame {
       this.root.querySelector('[data-supply="' + id + '"]')?.focus({preventScroll:true});
     };
     const panel = el("section", {className:"lr-prep"},
-      cabin(prep),
+      cabin(prep, this.prepHold ?? Date.now()),
       el("div", {className:"lr-prep-clock"}, "DÉBARQUEMENT", clock, bar),
       el("div", {className:"lr-prep-console"},
         el("small", {}, "NAVI   /   " + this.contract.area),
@@ -1217,14 +1246,14 @@ export class SoloGame {
           el("span", {}, "Sélectionnez un agent puis son équipement. Les trois choix seront validés à zéro."),
           button(this.error ? "Réessayer" : "Débarquer maintenant", () => this.finishPrep(), {kind:primary}))));
     const tick = () => {
-      const ms = Math.max(0, prep.deadline - Date.now());
+      const ms = Math.max(0, prep.deadline - (this.prepHold ?? Date.now()));
       this.audio.cabin?.update(prep.duration - ms, ms);
       const seconds = Math.ceil(ms / 1000);
       clock.textContent = [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2,"0")).join(":");
       bar.style.setProperty("--left", Math.min(1, ms / prep.duration));
       panel.classList.toggle("urgent", ms <= 5000);
       panel.classList.toggle("departure", prep.duration - ms < 3000);
-      if (!ms && !this.busy) {
+      if (!ms && !this.busy && this.prepHold == null) {
         clearInterval(this.prepTimer);
         if (!this.error && this.screen === "play" && this.run.flight === prep) this.finishPrep();
       }
@@ -1263,6 +1292,9 @@ export class SoloGame {
 
   selectMode(mode) {
     if (this.busy || this.encounter.pendingTriage) return;
+    if (mode === "move" && !this.canSelectMove()) return;
+    if (mode === "grenade" && !this.canThrowGrenade(this.member)) return;
+    if (mode !== "move" && mode !== "grenade" && !this.canFire(this.member, mode === "aim")) return;
     const scrollTop = this.root.querySelector(".lr-page")?.scrollTop;
     if (this.tour) this.tour.command = true;
     if (this.tour && mode === "aim") this.tour.aimed = true;
@@ -1296,12 +1328,30 @@ export class SoloGame {
     return this.encounter.carrier === unit.id ? Math.floor(remaining / 2) : remaining;
   }
 
+  canMove(party = this.party) {
+    if (!party.length || this.encounter.pendingTriage) return false;
+    return party.every(unit => this.moveAllowance(unit) > 0);
+  }
+
+  canSelectMove() {
+    if (this.canMove()) return true;
+    return this.party.length === 1 && !this.encounter.pendingTriage && Boolean(this.member)
+      && neighbors(this.member.pos, this.encounter).some(pos => obstacleAction(this.encounter, this.member, pos));
+  }
+
   canAct(unit) {
     return unit.action;
   }
 
+  canThrowGrenade(unit) {
+    return Boolean(unit?.grenade?.count > 0 && this.canAct(unit));
+  }
+
   canFire(unit, aimed) {
-    return Boolean(this.encounter.order && shotsAvailable(unit, aimed));
+    const t = this.encounter;
+    if (!t?.order || !shotsAvailable(unit, aimed)) return false;
+    const visible = visibleCells(t);
+    return t.enemies.some(enemy => isEnemyActive(enemy) && visible.has(enemy.pos));
   }
 
   get party() {
@@ -1315,24 +1365,39 @@ export class SoloGame {
     const member = this.member;
     const visible = visibleCells(t);
     const party = this.party;
-    if (t.pendingTriage) return { party, visible, movement: [], targets: [] };
+    if (t.pendingTriage) return { party, visible, movement: [], targets: [], grenadeCells: [] };
+    if (mode === "grenade") {
+      const grenadeCells = this.canThrowGrenade(member)
+        ? [...visible].filter(pos => t.cells[pos] !== "#" && distance(member.pos, pos, t) <= 8)
+        : [];
+      return { party, visible, movement: [], targets: [], grenadeCells };
+    }
     const paths = mode === "move"
       ? party.map(unit => reachable(t, unit, this.moveAllowance(unit), this.native.canStep)) : [];
     const movement = paths.length ? [...paths[0].keys()].filter(pos => visible.has(pos)
       && paths.every(path => path.has(pos)) && party.some(unit => unit.pos !== pos)) : [];
     const targets = mode !== "move" && this.canFire(member, mode === "aim")
       ? t.enemies.filter(unit => visible.has(unit.pos) && canShoot(t, member, unit) && this.native.clearShot(member, unit)) : [];
-    return { party, visible, movement, targets };
+    return { party, visible, movement, targets, grenadeCells: [] };
   }
 
   victimActions(member) {
+    const disabled = !this.canAct(member);
     return nearbyVictims(this.encounter, member).map(v => {
       const label = "Victime " + v.number;
-      if (!v.identified) return button("Identifier · " + label, () =>
-        this.transaction(() => identifyVictim(this.encounter, this.member, v.id)), { kind: primary, "data-identify": true });
+      if (!v.identified) return button(
+        [el("span", { className: "lr-action-label" }, "Identifier · " + label), actionCostTag("Triage · 1 action", "triage")],
+        () => this.transaction(() => identifyVictim(this.encounter, this.member, v.id)),
+        {
+          kind: disabled ? "" : primary,
+          disabled,
+          "data-identify": true,
+          title: disabled
+            ? "Action déjà consommée : terminez le tour pour identifier cette victime."
+            : "Nécessite une action disponible. L’identification ouvre la décision médicale qui consomme l’action."
+        });
       const client = v.id === "client";
       const decide = stabilize => this.transaction(() => resolveVictim(this.run, this.member, v.id, stabilize));
-      const disabled = !this.canAct(member);
       return el("div", { className: "lr-actions" },
         el("p", {
           className: "lr-victim-identity",
@@ -1344,9 +1409,16 @@ export class SoloGame {
           ? this.contract.client + " correspond au contrat."
           : "Cette victime n’est pas " + this.contract.client + ".")),
         el("strong", {}, label + (v.insured ? " · Assuré" : " · Non-assuré")),
-        client ? button("Stabiliser avec " + member.name, () => this.stabilize(), { kind: primary, "data-stabilize": true }) :
-        button("Stabiliser" + (v.insured ? " · Aucun frais" : " · −" + victimFee + " €$ · +1d6 humanité par agent"), () => decide(true), { disabled }),
-        button("Ne pas stabiliser · " + (v.insured ? "−" + victimFee + " €$ · " : "") + "−1d6 humanité par agent", () => decide(false), { disabled }));
+        client ? button(
+          [el("span", { className: "lr-action-label" }, "Stabiliser avec " + member.name), actionCostTag("1 action", "action")],
+          () => this.stabilize(),
+          { kind: primary, disabled, "data-stabilize": true, title: disabled ? "Action déjà consommée." : "Consomme l’action de cet agent." }) :
+        button(
+          [el("span", { className: "lr-action-label" }, "Stabiliser" + (v.insured ? " · Aucun frais" : " · −" + victimFee + " €$ · +1d6 humanité par agent")), actionCostTag("1 action", "action")],
+          () => decide(true), { disabled, title: disabled ? "Action déjà consommée." : "Consomme l’action de cet agent." }),
+        button(
+          [el("span", { className: "lr-action-label" }, "Ne pas stabiliser · " + (v.insured ? "−" + victimFee + " €$ · " : "") + "−1d6 humanité par agent"), actionCostTag("1 action", "action")],
+          () => decide(false), { disabled, title: disabled ? "Action déjà consommée." : "Consomme l’action de cet agent." }));
     });
   }
 
@@ -1383,6 +1455,7 @@ export class SoloGame {
     const party = this.party;
     const canCare = t.integrity > 0 && !client && isMedic(member) && t.found && this.canAct(member) && !t.medicineUsed
       && distance(member.pos,carrier?.pos??t.client,t) <= 1;
+    const turnComplete = Boolean(t.order && member && !this.canAct(member) && !shotsAvailable(member) && this.moveAllowance(member) <= 0);
     return el("div", { className: "lr-tactical" },
       el("aside", { className: "lr-ops" },
         t.order ? el("strong", { className: "lr-contact" }, "Contact !") : null,
@@ -1400,20 +1473,43 @@ export class SoloGame {
         clientVitalBar(t, remaining),
         retreat ? el("p", {}, retreat + " Un survivant doit rejoindre la Navi pour évacuer l’équipe.") : null,
         el("div", { className: "lr-unit-list" }, t.team.map((unit, index) =>
-          button([ (index + 1) + "  " + unit.name +
-            (t.carrier === unit.id ? "  + client" : ""), gauge("PV de " + unit.name, "heart-pulse", unit.hp, unit.maxHp, "health") ],
+          button([
+            el("span", { className: "lr-unit-head" },
+              el("span", { className: "lr-unit-name" }, (index + 1) + "  " + unit.name + (t.carrier === unit.id ? "  + client" : "")),
+              actionPip(unit, t)),
+            gauge("PV de " + unit.name, "heart-pulse", unit.hp, unit.maxHp, "health")
+          ],
             () => this.selectUnit(unit), { disabled: unit.hp <= 0 || (t.order && unit.id !== member?.id),
-              kind: party.includes(unit) ? "lr-selected" : "", "data-unit": unit.id, title: supplies.find(item => item.id === unit.supply)?.name })
+              kind: party.includes(unit) ? "lr-selected" : "", "data-unit": unit.id,
+              "data-action-state": unit.hp > 0 ? actionState(unit, t).key : "down",
+              title: supplies.find(item => item.id === unit.supply)?.name })
         )),
         member ? el("div", { className: "lr-actions", onwheel: event => this.cycleCombatMode(event) },
           el("h3", {}, party.length > 1 ? party.length + " agents · destination commune" : [member.weapon, magazine(member)]),
-          button(["Déplacer [M]", marks("Cases", "person-running", Math.min(...party.map(unit => this.moveAllowance(unit))))], () => this.selectMode("move"),
-            { kind: this.mode === "move" ? "lr-selected" : "", "data-mode": "move", title: "Clic gauche sur un allié pour le sélectionner. Clic droit sur une case bleue pour avancer." }),
-          t.order ? button(["Tir [T]", marks("Tirs restants", "crosshairs", shotsAvailable(member))], () => this.selectMode("shot"),
-            { kind: this.mode === "shot" ? "lr-selected" : "", disabled: !this.canFire(member, false), "data-mode": "shot", title: "Clic droit sur une cible pour tirer." }) : null,
-          t.order ? button("Tir à la tête", () => this.selectMode("aim"),
-            { kind: this.mode === "aim" ? "lr-selected" : "", disabled: !this.canFire(member, true), "data-mode": "aim", title: "Clic droit sur une cible pour tirer." }) : null,
-          button("Recharger [R]", () => this.reload(), { "data-reload": true, title: "Recharger consomme toute l’action de cet agent.", disabled: !this.canAct(member) || member.ammo >= member.maxAmmo || !member.reserve }),
+          actionBadge(member, t, "lr-action-status"),
+          button([el("span", { className: "lr-action-label" }, "Déplacer [M]"), actionCostTag("Gratuit", "free"), marks("Cases", "person-running", Math.min(...party.map(unit => this.moveAllowance(unit))))], () => this.selectMode("move"),
+            { kind: this.mode === "move" ? "lr-selected" : "", disabled: !this.canSelectMove(), "data-mode": "move",
+              title: this.canMove(party)
+                ? "Ne consomme pas l’action. Clic gauche sur un allié pour le sélectionner. Clic droit sur une case bleue pour avancer."
+                : this.canSelectMove()
+                  ? "Plus de déplacement disponible. Clic droit sur l’obstacle en jaune pour le pousser ou le franchir."
+                  : "Plus de déplacement disponible." }),
+          t.order ? button([el("span", { className: "lr-action-label" }, "Tir [T]"), actionCostTag(!this.canAct(member) && shotsAvailable(member) ? "2e tir" : "1 action", "action"), marks("Tirs restants", "crosshairs", shotsAvailable(member))], () => this.selectMode("shot"),
+            { kind: this.mode === "shot" ? "lr-selected" : "", disabled: !this.canFire(member, false), "data-mode": "shot", title: "Consomme l’action (ou le 2e tir disponible). Clic droit sur une cible pour tirer." }) : null,
+          t.order ? (() => {
+            const aimBonus = member.kit?.bonus?.aim ?? 0;
+            const aimMod = aimBonus ? `−8/+${aimBonus}` : "−8";
+            const aimTitle = `Malus ${aimBonus ? `−8 (+${aimBonus} bonus de visée)` : "−8"} au jet d’attaque, dégâts ×2 après armure. Consomme toute l’action (pas de 2e tir). Clic droit sur une cible pour tirer.`;
+            return button([
+              el("span", { className: "lr-action-label" }, "Tir à la tête"),
+              actionCostTag("1 action", "action"),
+              el("span", { className: "lr-action-hint" }, `${aimMod} au jet · dégâts ×2`)
+            ], () => this.selectMode("aim"),
+              { kind: this.mode === "aim" ? "lr-selected" : "", disabled: !this.canFire(member, true), "data-mode": "aim", title: aimTitle });
+          })() : null,
+          member.grenade ? button([el("span", { className: "lr-action-label" }, (member.grenade.type === "emp" ? "Grenade IEM" : member.grenade.type === "smoke" ? "Fumigène" : "Grenade frag") + " [G]"), actionCostTag("1 action", "action"), marks("Grenades", "bomb", member.grenade.count)], () => this.selectMode("grenade"),
+            { kind: this.mode === "grenade" ? "lr-selected" : "", disabled: !this.canThrowGrenade(member), "data-mode": "grenade", title: "Consomme 1 action. Clic droit sur une case visible à portée (8 cases) pour lancer." }) : null,
+          button([el("span", { className: "lr-action-label" }, "Recharger [R]"), actionCostTag("1 action", "action")], () => this.reload(), { "data-reload": true, title: "Recharger consomme toute l’action de cet agent.", disabled: !this.canAct(member) || member.ammo >= member.maxAmmo || !member.reserve }),
           member.ref >= 8 ? el("span", {
             className: "lr-badge",
             title: "À chaque tir reçu, le jeu compare le SD de portée au jet d’esquive et garde le score le plus élevé."
@@ -1425,23 +1521,27 @@ export class SoloGame {
           maneuver ? el("span", { className: "lr-badge" },
             "Faites un clic droit sur l’obstacle en jaune pour le " + (maneuver.push ? "pousser" : "franchir") + " · 1 action") : null,
           fieldCareTargets(t, member).map(ally => button(
-            "Soigner " + ally.name + " · +" + fieldCareGain(ally) + " PV · " + (t.freeCare || member.freeCare ? "Kit gratuit" : fieldCareCost + " €$"),
+            [el("span", { className: "lr-action-label" }, "Soigner " + ally.name + " · +" + fieldCareGain(ally) + " PV · " + (t.freeCare || member.freeCare ? "Kit gratuit" : fieldCareCost + " €$")), actionCostTag("1 action", "action")],
             () => this.tacticalAction(async () => {
               const patient = treatAlly(this.run, this.member, ally.id);
               if (patient) await this.native.applyCare(patient);
             }), { disabled: !t.freeCare && !member.freeCare && this.run.credits < fieldCareCost,
-              title: "1 action · Solde de l’équipe : " + this.run.credits + " €$" })),
+              title: "Consomme 1 action · Solde de l’équipe : " + this.run.credits + " €$" })),
           this.victimActions(member),
-          canDrop ? button("Poser le client", () => this.drop(), { "data-drop": true }) : null,
-          canLift ? button(carrier ? "Prendre le client (de : " + carrier.name + ")" : "Prendre le client", () => this.lift(), { kind: primary, "data-lift": true }) : null,
-          canCare ? button("Stabiliser avec " + member.name, () => this.stabilize(), {"data-stabilize":true}) : null
+          canDrop ? button([el("span", { className: "lr-action-label" }, "Poser le client"), actionCostTag("Gratuit", "free")], () => this.drop(), { "data-drop": true, title: "Ne consomme pas l’action." }) : null,
+          canLift ? button([el("span", { className: "lr-action-label" }, carrier ? "Prendre le client (de : " + carrier.name + ")" : "Prendre le client"), actionCostTag("1 action", "action")], () => this.lift(), { kind: primary, "data-lift": true, title: "Consomme 1 action." }) : null,
+          canCare ? button([el("span", { className: "lr-action-label" }, "Stabiliser avec " + member.name), actionCostTag("1 action", "action")], () => this.stabilize(), { "data-stabilize": true, title: "Consomme 1 action." }) : null
         ) : null,
         extractionReady ? button(immediate ? "Extraction" : "Embarquer le client", () => this.beginCare(), { kind: primary, "data-extract": true }) : null,
         retreat ? button("Extraction d’urgence", () => this.retreat(), { "data-retreat": true, disabled: !canRetreat(t) }) : null,
         canAbandon(t) ? button("Abandonner la mission", () => this.abandon(), { "data-abandon": true }) : null,
         t.grenade ? badge("Grenade · quittez la zone rouge avant le prochain tour de " +
           t.enemies.find(enemy => enemy.id === t.grenade.source)?.name) : null,
-        button(t.order ? "Fin du tour [Espace]" : "Fin du tour d’équipe [Espace]", () => this.endMissionTurn(), { kind: primary, "data-end": true }),
+        button(t.order ? "Fin du tour [Espace]" : "Fin du tour d’équipe [Espace]", () => this.endMissionTurn(), {
+          kind: turnComplete ? primary + " lr-turn-ready" : primary,
+          "data-end": true,
+          "data-turn-ready": turnComplete ? "true" : undefined
+        }),
         el("p", { className: muted }, (t.order ? "Molette sur les actions pour changer de mode · " : "") + "Molette sur la carte pour zoomer · ZQSD ou bords pour défiler · Début pour recentrer"),
         el("ol", { className: "lr-log", "aria-label": "Journal tactique", role: "log" }, t.log.map(entry => el("li", {}, entry)))
       ),
@@ -1460,13 +1560,12 @@ export class SoloGame {
             el("div", { className: "lr-member-supply-title" },
               el("i", { className: "fa-solid fa-" + supply.icon, "aria-hidden": "true" }),
               el("strong", {}, supply.name),
-              supply.id === "care" && !member.freeCare ? el("span", { className: "lr-member-supply-used" }, "Utilisé") : null),
+              (supply.id === "care" && !member.freeCare) || (supply.grenade && !member.grenade?.count) ? el("span", { className: "lr-member-supply-used" }, "Utilisé") : null),
             el("div", { className: "lr-member-supply-effect" },
               supply.detail,
               supply.cost ? el("em", {}, " · " + supply.cost) : null)
           ) : null,
-          el("div", { className: "lr-member-status" },
-            this.canAct(member) ? "Action disponible" : t.order && shotsAvailable(member) ? "Second tir disponible" : "Action utilisée")
+          actionBadge(member, t, "lr-member-status")
         )
       ) : null);
   }
@@ -1629,6 +1728,10 @@ export class SoloGame {
       if (this.mode === "move" && !this.encounter.order && !this.tacticalSelection().movement.includes(pos)) {
         this.clearExplorationSelection();
       }
+      return;
+    }
+    if (this.mode === "grenade") {
+      if (this.tacticalSelection("grenade").grenadeCells.includes(pos)) void this.throwAgentGrenade(pos);
       return;
     }
     if (this.mode !== "move") {
@@ -1802,6 +1905,49 @@ export class SoloGame {
     }
   }
 
+  async throwAgentGrenade(pos) {
+    return this.tacticalAction(async () => {
+      const t = this.encounter, member = this.member;
+      if (!member?.grenade?.count || !this.canAct(member)) return;
+      const type = member.grenade.type;
+      member.grenade.count--;
+      member.action = false;
+      this.mode = "move";
+      await this.native.animateGrenade?.(t, member.pos, pos);
+      if (type === "smoke") {
+        t.smokes ??= [];
+        t.smokes.push({ pos, radius: 2, rounds: 2 });
+        log(t, member.name + " lance un fumigène · vue bloquée (2 tours).");
+        scout(t);
+        await this.native.syncEnemyVisibility?.(t);
+        return;
+      }
+      await this.native.animateExplosion(t, pos, () => this.audio.explosion());
+      if (type === "emp") {
+        let count = 0;
+        for (const enemy of t.enemies) {
+          if (!isEnemyActive(enemy) || !inBlast(t, pos, enemy.pos)) continue;
+          enemy.stunned = 1;
+          count++;
+        }
+        log(t, member.name + " lance une grenade IEM · " + (count ? count + " cible" + (count > 1 ? "s" : "") + " étourdie" + (count > 1 ? "s" : "") + "." : "aucune cible touchée."));
+        return;
+      }
+      const roll = await new foundry.dice.Roll("6d6").evaluate();
+      log(t, member.name + " lance une grenade frag · " + roll.total + " avant armure.");
+      const clientPos = clientPosition(t);
+      for (const target of units(t)) {
+        if (target.hp <= 0 || !inBlast(t, pos, target.pos)) continue;
+        const loss = await this.native.blastDamage(member, target, roll.total);
+        await this.recordDamage(t, target, loss);
+        log(t, "Grenade frag → " + target.name + " · " + loss + " dégâts.");
+      }
+      if (t.integrity > 0 && clientPos != null && inBlast(t, pos, clientPos)) {
+        await this.damageClient(t, roll.total, "Grenade frag");
+      }
+    });
+  }
+
   async explodeGrenade(t, source) {
     const { pos } = t.grenade;
     delete t.grenade;
@@ -1895,6 +2041,11 @@ export class SoloGame {
         if (!hasContact(t)) return;
       }
       if (unit.hp <= 0 || unit.fled) continue;
+      if (unit.enemy && unit.stunned > 0) {
+        unit.stunned--;
+        log(t, unit.name + " est étourdi par l’IEM et perd son tour.");
+        continue;
+      }
       if (!unit.enemy) {
         this.selected = unit.id;
         this.mode = "move";

@@ -65,3 +65,55 @@ test("Les cases sautées par le rendu et le mode sans animation restent exploré
     assert.equal(t.found, true);
   }
 });
+
+globalThis.Hooks = { once() {} };
+const { SoloGame } = await import("../scripts/main.mjs");
+
+test("Les tirs ne sont pas sélectionnables hors combat ou sans ennemi visible", () => {
+  const agent = { id: "echo", pos: 0, hp: 10, vision: 2, action: true, ammo: 5, rof: 1 };
+  const enemy = { id: "guard", pos: 4, hp: 10, enemy: true };
+  const t = { width: 5, height: 1, cells: Array(5).fill("."), team: [agent], enemies: [enemy], log: [], seen: [] };
+  let renders = 0;
+  const app = Object.assign(Object.create(SoloGame.prototype), {
+    run: { tactical: t },
+    selected: "echo",
+    mode: "move",
+    busy: false,
+    root: { querySelector: () => null },
+    render() { renders++; }
+  });
+
+  // Hors combat : même si l'ennemi est visible
+  enemy.pos = 1;
+  assert.equal(app.canFire(agent, false), false);
+  assert.equal(app.canFire(agent, true), false);
+  app.selectMode("shot");
+  app.selectMode("aim");
+  assert.equal(app.mode, "move");
+  assert.equal(renders, 0);
+
+  // En combat, mais ennemi hors de vue
+  t.order = [{ id: "echo" }];
+  t.turn = 0;
+  enemy.pos = 4;
+  assert.equal(app.canFire(agent, false), false);
+  assert.equal(app.canFire(agent, true), false);
+  app.selectMode("shot");
+  assert.equal(app.mode, "move");
+
+  // En combat, ennemi visible mais en fuite / neutralisé
+  enemy.pos = 1;
+  enemy.fled = true;
+  assert.equal(app.canFire(agent, false), false);
+  enemy.fled = false;
+  enemy.hp = 0;
+  assert.equal(app.canFire(agent, false), false);
+
+  // En combat, ennemi actif et visible
+  enemy.hp = 10;
+  assert.equal(app.canFire(agent, false), true);
+  assert.equal(app.canFire(agent, true), true);
+  app.selectMode("shot");
+  assert.equal(app.mode, "shot");
+  assert.equal(renders, 1);
+});

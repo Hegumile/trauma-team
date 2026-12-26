@@ -51,12 +51,21 @@ test("La lecture mène au choix après fermeture du lexique", () => {
   const app = {tour:{}};
   const controls = new Set([".lr-term", ".lr-menu .lr-primary"]);
   const step = () => nextStep(app, "novel", selector => controls.has(selector));
-  assert.equal(step()[0], ".lr-term");
-  app.tour[step()[3]] = true;
+  let s = step();
+  assert.equal(s[0], ".lr-term");
+  assert.match(s[1], /1\/3/);
+  assert.match(s[2], /Clique sur/);
+  app.tour[s[3]] = true;
   controls.add(".lr-lexicon[open]");
-  assert.equal(step()[0], ".lr-lexicon button");
+  s = step();
+  assert.equal(s[0], ".lr-lexicon button");
+  assert.match(s[1], /2\/3/);
+  assert.match(s[2], /Fermer/);
   controls.delete(".lr-lexicon[open]");
-  assert.equal(step()[0], ".lr-menu .lr-primary");
+  s = step();
+  assert.equal(s[0], ".lr-menu .lr-primary");
+  assert.match(s[1], /3\/3/);
+  assert.match(s[2], /Clique sur/);
 });
 
 test("L’armurerie conduit au départ sans achat obligatoire", () => {
@@ -302,9 +311,10 @@ test("Combat guidé : placement conseillé, tir à la tête, tir standard, secon
 
   // With 0 movement left and adjacent cover available -> offer cover button
   rook.movement = 0;
-  controls.add(".lr-cover > button:first-child:enabled");
+  const coverSelector = '.lr-cover:not(.lr-lean):not([data-collapsed="true"]) > button:first-child:enabled';
+  controls.add(coverSelector);
   s = step();
-  assert.equal(s[0], ".lr-cover > button:first-child:enabled");
+  assert.equal(s[0], coverSelector);
   assert.match(s[1], /Se mettre à couvert/);
 
   // 8. Grenade evasion even with action === false
@@ -476,7 +486,8 @@ test("Tuto tactique : couvert, se pencher au coin d’un mur, pousser (Rook/Fuse
   // 1. Exploration: lean at wall corner, then push crate (Rook), then vault (Echo), nothing for Suture
   const rook = makeAgent("rook", "Rook", 6);
   const t = { width, height, cells: [...cells], team: [rook], enemies: [], round: 1, seen: [...cells.keys()] };
-  const controls = new Set(["[data-mode=move]", "[data-end]", ".lr-cover [data-lean]:enabled", ".lr-cover > button:first-child:enabled"]);
+  const coverSelector = '.lr-cover:not(.lr-lean):not([data-collapsed="true"]) > button:first-child:enabled';
+  const controls = new Set(["[data-mode=move]", "[data-end]", ".lr-cover [data-lean]:enabled", coverSelector]);
   const app = {
     tour: { unit: "rook", command: true }, nativeView: true, encounter: t, mode: "move", member: rook, party: [rook],
     coverCollapsed: false,
@@ -568,7 +579,7 @@ test("Tuto tactique : couvert, se pencher au coin d’un mur, pousser (Rook/Fuse
   controls.add("[data-mode=shot]:enabled");
 
   s = step();
-  assert.equal(s[0], ".lr-cover > button:first-child:enabled");
+  assert.equal(s[0], coverSelector);
   assert.equal(s[3], "covered");
   assert.match(s[1], /Se mettre à couvert/);
   app.tour.covered = true;
@@ -583,4 +594,425 @@ test("Tuto tactique : couvert, se pencher au coin d’un mur, pousser (Rook/Fuse
   assert.equal(s[0], ".lr-canvas-click");
   assert.equal(s[4], 11);
   assert.match(s[1], /Franchir l’obstacle/);
+
+  // 3. In combat with only lean panel available (no unfolded cover panel), guide targets lean, never cover
+  app.tour = { unit: "echo", command: true };
+  controls.delete(coverSelector);
+  s = step();
+  assert.equal(s[0], ".lr-cover [data-lean]:enabled");
+  assert.equal(s[3], "leaned");
+  assert.match(s[1], /Se pencher au coin du mur/);
+});
+
+test("Tuto tactique : étapes pas à pas du contrôle de la caméra avant le guide de tour", async () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRAF = globalThis.requestAnimationFrame;
+  const prevCAF = globalThis.cancelAnimationFrame;
+  const prevInnerW = globalThis.innerWidth;
+  const prevInnerH = globalThis.innerHeight;
+  try {
+    const winListeners = new Map();
+    const fakeWin = {
+      addEventListener(type, fn) {
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push(fn);
+      },
+      dispatch(type, event) {
+        for (const fn of [...(winListeners.get(type) ?? [])]) fn(event);
+      }
+    };
+    globalThis.window = fakeWin;
+    globalThis.requestAnimationFrame = () => 1;
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.innerWidth = 1280;
+    globalThis.innerHeight = 720;
+
+    const makeEl = (tag, props = {}) => {
+      const listeners = new Map();
+      return {
+        tag, ...props, style: {}, children: [], isConnected: true, offsetWidth: 260, offsetHeight: 90,
+        classList: { add() {}, remove() {} },
+        append(...items) { this.children.push(...items); },
+        addEventListener(type, fn) {
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        },
+        dispatch(type, event = {}) {
+          for (const fn of [...(listeners.get(type) ?? [])]) fn(event);
+        },
+        removeAttribute() {}, setAttribute() {}, scrollIntoView() {},
+        remove() { this.isConnected = false; },
+        getBoundingClientRect: () => ({ left: 0, top: 62, right: 900, bottom: 720, width: 900, height: 658 })
+      };
+    };
+    globalThis.document = { createElement: makeEl, createTextNode: text => ({ text }) };
+
+    const canvasTarget = makeEl("div");
+    const root = {
+      ...makeEl("section"),
+      querySelector: sel => sel === ".lr-canvas-click" ? canvasTarget : null,
+      querySelectorAll: sel => sel === ".lr-canvas-click" ? [canvasTarget] : []
+    };
+    const app = {
+      root, screen: "play", run: { phase: "tactical" },
+      tour: { key: "tuto", cameraStep: 0 },
+      nativeView: true, encounter: {}, mode: "move",
+      tacticalSelection: () => ({ movement: [1], targets: [] })
+    };
+
+    // Before opening the scene, guide still asks to open the scene
+    app.nativeView = false;
+    assert.equal(nextStep(app, "tactical", () => true)[0], ".lr-page .lr-primary");
+    app.nativeView = true;
+
+    // Step 1: pan (ZQSD)
+    let s = nextStep(app, "tactical", () => true);
+    assert.equal(s[0], ".lr-canvas-click");
+    assert.equal(s[3], "cameraPan");
+    assert.match(s[1], /Déplacer la vue/);
+    showTutorial(app);
+
+    // Random click on the board must NOT skip the camera step
+    canvasTarget.dispatch("click");
+    assert.equal(app.tour.cameraStep, 0);
+
+    // Pressing Z advances to zoom
+    fakeWin.dispatch("keydown", { key: "z", ctrlKey: false, altKey: false, metaKey: false });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(app.tour.cameraStep, 1);
+
+    // Step 2: zoom (wheel)
+    s = nextStep(app, "tactical", () => true);
+    assert.equal(s[3], "cameraZoom");
+    assert.match(s[1], /Zoomer/);
+    canvasTarget.dispatch("wheel", { deltaY: -120 });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(app.tour.cameraStep, 2);
+
+    // Step 3: recenter (Home)
+    s = nextStep(app, "tactical", () => true);
+    assert.equal(s[3], "cameraRecenter");
+    assert.match(s[1], /Recentrer/);
+    fakeWin.dispatch("keydown", { key: "Home" });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(app.tour.cameraStep, 3);
+
+    // After camera steps, proceeds to normal tactical guide
+    s = nextStep(app, "tactical", sel => sel.startsWith("[data-unit"));
+    assert.equal(s[0], "[data-unit]:enabled");
+
+    // Fallback button also works on camera step
+    app.tour = { key: "tuto", cameraStep: 0 };
+    showTutorial(app);
+    const tip = root.children.filter(n => n.className === "lr-coach").at(-1);
+    const nextBtn = tip.children.find(n => n.tag === "button" && n.children.includes("Suivant"));
+    assert.ok(nextBtn);
+    nextBtn.dispatch("click");
+    assert.equal(app.tour.cameraStep, 1);
+    app.clearTutorial();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.requestAnimationFrame = prevRAF;
+    globalThis.cancelAnimationFrame = prevCAF;
+    globalThis.innerWidth = prevInnerW;
+    globalThis.innerHeight = prevInnerH;
+  }
+});
+
+test("Tuto de préparation : le chrono est suspendu et la durée restante est conservée", async () => {
+  const prevDoc = globalThis.document;
+  const prevRAF = globalThis.requestAnimationFrame;
+  const prevCAF = globalThis.cancelAnimationFrame;
+  const prevInnerW = globalThis.innerWidth;
+  const prevInnerH = globalThis.innerHeight;
+  try {
+    const makeEl = (tag, props = {}) => ({
+      tag, ...props, style: {}, children: [], isConnected: true, offsetWidth: 260, offsetHeight: 90,
+      classList: { add() {}, remove() {} },
+      append(...items) { this.children.push(...items); },
+      addEventListener() {}, removeAttribute() {}, setAttribute() {}, scrollIntoView() {},
+      remove() { this.isConnected = false; },
+      getBoundingClientRect: () => ({ left: 100, top: 100, right: 600, bottom: 400, width: 500, height: 300 })
+    });
+    globalThis.document = { createElement: makeEl, createTextNode: text => ({ text }) };
+    globalThis.requestAnimationFrame = () => 1;
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.innerWidth = 1280;
+    globalThis.innerHeight = 720;
+
+    const consoleEl = makeEl("div");
+    const root = {
+      ...makeEl("section"),
+      querySelector: sel => sel === ".lr-prep-console" ? consoleEl : null,
+      querySelectorAll: sel => sel === ".lr-prep-console" ? [consoleEl] : []
+    };
+    const start = Date.now();
+    const duration = 20000;
+    const app = {
+      root, screen: "play",
+      run: { phase: "flight", flight: { duration, deadline: start + duration } },
+      tour: { key: "flight-tuto" }
+    };
+    const step = nextStep(app, "flight", () => true);
+    assert.match(step[2], /Chrono suspendu/);
+
+    const initialDeadline = app.run.flight.deadline;
+    showTutorial(app);
+    assert.equal(typeof app.prepHold, "number");
+
+    await new Promise(resolve => setTimeout(resolve, 25));
+    app.clearTutorial();
+    assert.equal(app.prepHold, null);
+    assert.ok(app.run.flight.deadline >= initialDeadline + 20, "La deadline doit être décalée de la durée de la pause");
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.requestAnimationFrame = prevRAF;
+    globalThis.cancelAnimationFrame = prevCAF;
+    globalThis.innerWidth = prevInnerW;
+    globalThis.innerHeight = prevInnerH;
+  }
+});
+
+test("Tuto tactique : précise le jet de moral et la fuite des ennemis", () => {
+  const width = 6;
+  const cells = Array(width * 3).fill(".");
+  const enemy = { id: "e1", name: "Gonk", enemy: true, pos: 3, hp: 10, maxHp: 20, fleeing: false };
+  const unit = { id: "u1", name: "Rook", pos: 1, hp: 30, maxHp: 30, action: true, move: 4, ammo: 6, maxAmmo: 6, reserve: 6, inCover: false };
+  const encounter = {
+    width, height: 3, cells, order: [unit.id, enemy.id], round: 1,
+    team: [unit], enemies: [enemy], victims: [], seen: [1, 2, 3],
+    integrity: 100, found: false, medicineUsed: false
+  };
+  const app = {
+    nativeView: true,
+    encounter,
+    member: unit,
+    mode: "move",
+    tour: { round: 1, aimed: true, covered: true, leaned: true },
+    tacticalSelection: mode => ({ movement: [], targets: mode === "shot" ? [enemy] : [] })
+  };
+  const has = selector => selector === "[data-mode=shot]:enabled";
+
+  const activateShot = nextStep(app, "tactical", has);
+  assert.match(activateShot[1], /Activer le tir standard/);
+  assert.match(activateShot[2], /jet de moral/);
+  assert.match(activateShot[2], /SD 10/);
+
+  app.mode = "shot";
+  const woundedShot = nextStep(app, "tactical", has);
+  assert.match(woundedShot[2], /50 % de ses PV/);
+  assert.match(woundedShot[2], /jet de moral/);
+
+  enemy.fleeing = true;
+  const fleeingShot = nextStep(app, "tactical", has);
+  assert.match(fleeingShot[2], /panique et fuit/);
+});
+
+test("Tuto tactique : explique pas à pas le système d’initiative en combat", () => {
+  const prevDoc = globalThis.document;
+  const prevRAF = globalThis.requestAnimationFrame;
+  const prevCAF = globalThis.cancelAnimationFrame;
+  const prevInnerW = globalThis.innerWidth;
+  const prevInnerH = globalThis.innerHeight;
+  try {
+    globalThis.requestAnimationFrame = () => 1;
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.innerWidth = 1280;
+    globalThis.innerHeight = 720;
+
+    const makeEl = (tag, props = {}) => {
+      const listeners = new Map();
+      return {
+        tag, ...props, style: {}, children: [], isConnected: true, offsetWidth: 280, offsetHeight: 110,
+        classList: { add() {}, remove() {} },
+        append(...items) { this.children.push(...items); },
+        addEventListener(type, fn) {
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        },
+        dispatch(type, event = {}) {
+          for (const fn of [...(listeners.get(type) ?? [])]) fn(event);
+        },
+        removeAttribute() {}, setAttribute() {}, scrollIntoView() {},
+        remove() { this.isConnected = false; },
+        getBoundingClientRect: () => ({ left: 10, top: 60, right: 320, bottom: 200, width: 310, height: 140 })
+      };
+    };
+    globalThis.document = { createElement: makeEl, createTextNode: text => ({ text }) };
+
+    const targets = {
+      ".lr-contact": makeEl("strong"),
+      ".lr-unit-list": makeEl("div"),
+      "[data-end]": makeEl("button"),
+      "[data-mode=shot]:enabled": makeEl("button")
+    };
+    const root = {
+      ...makeEl("section"),
+      querySelector: sel => targets[sel] ?? null,
+      querySelectorAll: sel => targets[sel] ? [targets[sel]] : []
+    };
+    const unit = { id: "u1", name: "Rook", pos: 1, hp: 30, maxHp: 30, action: true, move: 4, ammo: 6, maxAmmo: 6, reserve: 6, inCover: false };
+    const enemy = { id: "e1", name: "Gonk", enemy: true, pos: 3, hp: 20, maxHp: 20 };
+    const encounter = {
+      width: 6, height: 3, cells: Array(18).fill("."),
+      order: [{ id: "u1", score: 15 }, { id: "e1", score: 10 }],
+      turn: 0, round: 1, team: [unit], enemies: [enemy], victims: [], seen: [1, 2, 3],
+      integrity: 100, found: false, medicineUsed: false
+    };
+    const app = {
+      root, screen: "play", run: { phase: "tactical" },
+      tour: { key: "init-tuto", initStep: 0, aimed: true, covered: true, leaned: true },
+      nativeView: true, encounter, member: unit, mode: "move",
+      tacticalSelection: mode => ({ movement: [], targets: mode === "shot" ? [enemy] : [] })
+    };
+    const has = sel => Boolean(targets[sel]);
+
+    // Step 1/4: Entrée en combat
+    let s = nextStep(app, "tactical", has);
+    assert.equal(s[0], ".lr-contact");
+    assert.match(s[1], /1\/4.*Entrée en combat/);
+    assert.match(s[2], /Contact !/);
+    showTutorial(app);
+
+    // Direct click on highlighted element must NOT skip the initiative step
+    targets[".lr-contact"].dispatch("click");
+    assert.equal(app.tour.initStep, 0);
+
+    // Advance via "Suivant" button
+    let tip = root.children.filter(n => n.className === "lr-coach").at(-1);
+    let btn = tip.children.find(n => n.tag === "button" && n.children.includes("Suivant"));
+    assert.ok(btn);
+    btn.dispatch("click");
+    assert.equal(app.tour.initStep, 1);
+
+    // Step 2/4: Calcul du score
+    s = nextStep(app, "tactical", has);
+    assert.equal(s[0], ".lr-contact");
+    assert.match(s[1], /2\/4.*Calcul du score/);
+    assert.match(s[2], /RÉF \+ bonus d’initiative/);
+    assert.match(s[2], /1d10/);
+    tip = root.children.filter(n => n.className === "lr-coach").at(-1);
+    btn = tip.children.find(n => n.tag === "button" && n.children.includes("Suivant"));
+    btn.dispatch("click");
+    assert.equal(app.tour.initStep, 2);
+
+    // Step 3/4: Ordre de jeu individuel
+    s = nextStep(app, "tactical", has);
+    assert.equal(s[0], ".lr-unit-list");
+    assert.match(s[1], /3\/4.*Ordre de jeu individuel/);
+    assert.match(s[2], /grenade/);
+    tip = root.children.filter(n => n.className === "lr-coach").at(-1);
+    btn = tip.children.find(n => n.tag === "button" && n.children.includes("Suivant"));
+    btn.dispatch("click");
+    assert.equal(app.tour.initStep, 3);
+
+    // Step 4/4: Rounds et fin du combat
+    s = nextStep(app, "tactical", has);
+    assert.equal(s[0], "[data-end]");
+    assert.match(s[1], /4\/4.*Rounds et fin du combat/);
+    assert.match(s[2], /Fin du tour/);
+    tip = root.children.filter(n => n.className === "lr-coach").at(-1);
+    btn = tip.children.find(n => n.tag === "button" && n.children.includes("C’est compris"));
+    assert.ok(btn);
+    btn.dispatch("click");
+    assert.equal(app.tour.initStep, 4);
+
+    // After finishing the 4 steps, resumes normal combat guide
+    s = nextStep(app, "tactical", has);
+    assert.equal(s[0], "[data-mode=shot]:enabled");
+    app.clearTutorial();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.requestAnimationFrame = prevRAF;
+    globalThis.cancelAnimationFrame = prevCAF;
+    globalThis.innerWidth = prevInnerW;
+    globalThis.innerHeight = prevInnerH;
+  }
+});
+
+test("Tuto tactique : précise les conditions d’extraction selon les cas", () => {
+  const width = 6, height = 3;
+  const cells = Array(width * height).fill(".");
+  const makeApp = (encounter, member) => ({
+    nativeView: true,
+    encounter,
+    member,
+    party: member ? [member] : [],
+    mode: "move",
+    tour: { unit: member?.id, command: true, reloaded: true },
+    moveAllowance: u => u.movement ?? u.move ?? 0,
+    tacticalSelection: () => ({ party: member ? [member] : [], visible: visibleCells(encounter), movement: [], targets: [] })
+  });
+
+  // 1. Extraction sur place (client vivant, stabilisé, porté, aucun ennemi actif)
+  const carrier = { id: "rook", name: "Rook", pos: 4, hp: 20, maxHp: 20, move: 5, movement: 5, action: true, ammo: 6, maxAmmo: 6, reserve: 6 };
+  const onSite = {
+    width, height, cells, exit: 0, client: 4,
+    navi: { id: "navi", pos: 0, footprint: [0] },
+    team: [carrier],
+    enemies: [{ id: "e1", name: "Gonk", enemy: true, pos: 10, hp: 0, maxHp: 20 }],
+    round: 2, integrity: 80, found: true, medicineUsed: true, carrier: "rook",
+    seen: [...cells.keys()], log: []
+  };
+  let s = nextStep(makeApp(onSite, carrier), "tactical", sel => sel === "[data-extract]");
+  assert.equal(s[0], "[data-extract]");
+  assert.match(s[1], /Extraction sur place/);
+  assert.match(s[2], /stabilisé/);
+  assert.match(s[2], /aucun ennemi actif/);
+  assert.match(s[2], /sans revenir à la Navi/);
+
+  // 2. Embarquement à la Navi (client non stabilisé ou ennemi encore actif)
+  const atNavi = {
+    ...onSite,
+    medicineUsed: false,
+    enemies: [{ id: "e1", name: "Gonk", enemy: true, pos: 10, hp: 20, maxHp: 20 }]
+  };
+  s = nextStep(makeApp(atNavi, carrier), "tactical", sel => sel === "[data-extract]");
+  assert.equal(s[0], "[data-extract]");
+  assert.match(s[1], /Embarquer le client/);
+  assert.match(s[2], /contact de la Navi/);
+  assert.match(s[2], /même s’il reste des ennemis actifs/);
+  assert.match(s[2], /extraire sur place/);
+
+  // 3. Extraction d'urgence : client mort
+  const deadClient = {
+    ...onSite,
+    integrity: 0,
+    carrier: null
+  };
+  s = nextStep(makeApp(deadClient, carrier), "tactical", sel => sel === "[data-retreat]:enabled");
+  assert.equal(s[0], "[data-retreat]:enabled");
+  assert.match(s[1], /Extraction d’urgence/);
+  assert.match(s[2], /Le client est mort/);
+  assert.match(s[2], /échec de la mission sans prime/);
+  assert.match(s[2], /abandon sans prime/);
+
+  // 4. Extraction d'urgence : médecin mort avant identification
+  const deadMedic = { id: "suture", name: "Suture", medic: true, pos: 2, hp: 0, maxHp: 20 };
+  const noMedic = {
+    ...onSite,
+    integrity: 80,
+    found: false,
+    carrier: null,
+    team: [carrier, deadMedic],
+    victims: [{ id: "v1", pos: 5, number: 1, insured: true, identified: false, stabilized: null }]
+  };
+  s = nextStep(makeApp(noMedic, carrier), "tactical", sel => sel === "[data-retreat]:enabled");
+  assert.equal(s[0], "[data-retreat]:enabled");
+  assert.match(s[1], /Extraction d’urgence/);
+  assert.match(s[2], /Un médecin de l’équipe est mort/);
+  assert.match(s[2], /échec de la mission sans prime/);
+
+  // 5. Portage : précise les deux voies d'extraction
+  const readyToLift = {
+    ...onSite,
+    carrier: null,
+    medicineUsed: true
+  };
+  s = nextStep(makeApp(readyToLift, carrier), "tactical", sel => sel === "[data-lift]:enabled");
+  assert.equal(s[0], "[data-lift]:enabled");
+  assert.match(s[2], /contre la Navi/);
+  assert.match(s[2], /sur place si le client est stabilisé/);
 });

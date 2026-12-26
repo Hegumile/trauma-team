@@ -9,7 +9,11 @@ export const supplies = [
   {id:"sprint", icon:"person-running", name:"Exo-jambières", detail:"+2 MOUV", cost:"−2 cases de vision", vision:-2, bonus:{move:2}},
   {id:"scope", icon:"crosshairs", name:"Viseur de précision", detail:"+3 au tir visé", cost:"−2 en initiative", bonus:{aim:3,initiative:-2}},
   {id:"reflex", icon:"bolt", name:"Accélérateur neural", detail:"+4 en initiative", cost:"−1 case de vision", vision:-1, bonus:{initiative:4}},
-  {id:"triage", icon:"heart-pulse", name:"Station de triage", detail:"+3 en stabilisation", cost:"−1 MOUV", medic:true, bonus:{care:3,move:-1}}
+  {id:"triage", icon:"heart-pulse", name:"Station de triage", detail:"+3 en stabilisation", cost:"−1 MOUV", medic:true, bonus:{care:3,move:-1}},
+  {id:"thermal", icon:"eye", name:"Vision thermique", detail:"Voit à travers les murs et la fumée", cost:"−1 case de vision", vision:-1, thermal:true},
+  {id:"frag", icon:"bomb", name:"Grenade frag", detail:"1 grenade · 6d6 en zone", cost:"−1 MOUV", grenade:"frag", bonus:{move:-1}},
+  {id:"emp", icon:"plug-circle-bolt", name:"Grenade IEM", detail:"1 grenade · étourdit 1 tour en zone", cost:"−1 case de vision", vision:-1, grenade:"emp"},
+  {id:"smoke", icon:"smog", name:"Grenade fumigène", detail:"1 fumigène · coupe la vue (2 tours)", cost:"−1 MOUV", grenade:"smoke", bonus:{move:-1}}
 ];
 
 export function prepare(run, now = Date.now(), crew = run.crew ?? CREW.slice(0,3).map(unit => unit.id)) {
@@ -37,6 +41,8 @@ export function insertTeam(run, contract) {
     const supply = supplyFor(prep, unit);
     member.supply = supply.id;
     if (supply.vision) member.vision = (member.vision ?? 7) + supply.vision;
+    if (supply.thermal) member.thermal = true;
+    if (supply.grenade) member.grenade = { type: supply.grenade, count: 1 };
     if (supply.id === "care") member.freeCare = true;
     if (supply.bonus) {
       member.kit ??= loadout(run, id);

@@ -402,6 +402,10 @@ export function prepareMissionRounds(tactical, contract) {
 export function advanceMissionRound(tactical) {
   tactical.round++;
   for (const unit of tactical.team) resetTurnActions(unit);
+  if (tactical.smokes?.length) {
+    tactical.smokes = tactical.smokes.map(cloud => ({ ...cloud, rounds: cloud.rounds - 1 })).filter(cloud => cloud.rounds > 0);
+    if (!tactical.smokes.length) delete tactical.smokes;
+  }
   if (roundsRemaining(tactical) === 0) {
     tactical.integrity = 0;
     return false;
@@ -661,12 +665,16 @@ export function reachable(t, unit, steps, canStep = () => true) {
   return paths;
 }
 
-export function lineOfSight(t, start, end) {
-  return clearLine(t, start, end, false);
+export function inSmoke(t, pos) {
+  return Boolean(t?.smokes?.some(cloud => cloud.rounds > 0 && distance(cloud.pos, pos, t) <= (cloud.radius ?? 2)));
 }
 
-function clearLine(t, start, end, checkNavi) {
-  const obstructed = pos => t.cells[pos] === undefined || t.cells[pos] === "#" || (checkNavi && occupiedByNavi(t, pos));
+export function lineOfSight(t, start, end, ignoreSmoke = false) {
+  return clearLine(t, start, end, false, ignoreSmoke);
+}
+
+function clearLine(t, start, end, checkNavi, ignoreSmoke = false) {
+  const obstructed = pos => t.cells[pos] === undefined || t.cells[pos] === "#" || (checkNavi && occupiedByNavi(t, pos)) || (!ignoreSmoke && inSmoke(t, pos));
   let { x, y } = point(start,t);
   const to = point(end,t);
   const dx = Math.abs(to.x - x), dy = Math.abs(to.y - y);
@@ -698,7 +706,7 @@ export function visibleCells(t, includeNavi = true) {
   const observers = active.map(member => ({ member, origin: sightOrigin(t, member) }));
   return new Set([...t.cells.keys()].filter(pos =>
     observers.some(({member, origin}) => distance(member.pos,pos,t) <= (member.vision ?? (member.id === "echo" ? 9 : 7)) &&
-      (lineOfSight(t, member.pos, pos) || (origin !== member.pos && lineOfSight(t, origin, pos))))
+      (member.thermal || lineOfSight(t, member.pos, pos) || (origin !== member.pos && lineOfSight(t, origin, pos))))
   ));
 }
 
@@ -734,7 +742,7 @@ export function treatAlly(run, medic, id) {
 }
 
 export function nearbyVictims(t, member) {
-  if (!isMedic(member) || member.hp <= 0 || !member.action) return [];
+  if (!isMedic(member) || member.hp <= 0) return [];
   if (t.order && t.order[t.turn]?.id !== member.id) return [];
   const pending = t.pendingTriage;
   if (pending && pending.medic !== member.id) return [];
@@ -743,6 +751,7 @@ export function nearbyVictims(t, member) {
 }
 
 export function identifyVictim(t, member, id) {
+  if (!member?.action) return;
   const victim = nearbyVictims(t, member).find(v => v.id === id);
   if (!victim || victim.identified) return;
   victim.identified = true;
@@ -817,8 +826,9 @@ export function log(t, message) {
 
 export function shotLine(t, attacker, target) {
   const start = sightOrigin(t, attacker), end = sightOrigin(t, target);
-  if (clearLine(t, start, end, attacker !== t.navi)) return { start, end };
-  if (end !== target.pos && clearLine(t, start, target.pos, attacker !== t.navi)) return { start, end: target.pos };
+  const ignoreSmoke = Boolean(attacker?.thermal);
+  if (clearLine(t, start, end, attacker !== t.navi, ignoreSmoke)) return { start, end };
+  if (end !== target.pos && clearLine(t, start, target.pos, attacker !== t.navi, ignoreSmoke)) return { start, end: target.pos };
 }
 
 export function canShoot(t, attacker, target) {
@@ -834,7 +844,7 @@ export function canEnemyAttack(t, enemy, target) {
 }
 
 export function inBlast(t, origin, pos) {
-  return distance(origin, pos, t) <= 2 && lineOfSight(t, origin, pos);
+  return distance(origin, pos, t) <= 2 && lineOfSight(t, origin, pos, true);
 }
 
 export function clientPosition(t) {

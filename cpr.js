@@ -22,7 +22,9 @@ import MigrationApp from "./modules/system/migrate/migration-app.js";
 import registerHooks from "./modules/system/hooks.js";
 import preloadHandlebarsTemplates from "./modules/system/preload-templates.js";
 import registerHandlebarsHelpers from "./modules/system/register-helpers.js";
-import overrideRulerFunctions from "./modules/system/overrides.js";
+import overrideRulerFunctions, {
+  overrideTokenBarPosition,
+} from "./modules/system/overrides.js";
 import initalizeAPI from "./modules/api/initialize.js";
 
 // System settings
@@ -262,6 +264,7 @@ Hooks.once("init", async () => {
   registerHandlebarsHelpers();
   registerSystemSettings();
   overrideRulerFunctions();
+  overrideTokenBarPosition();
 
   // This MUST occur after templates, helpers, and system settings are loaded or registered.
   MigrationRunner.instantiate();

@@ -75,3 +75,32 @@ export function validateOverride(options) {
   if (game.cpr.MigrationRunner.needsMigration) return true;
   return foundryValidate.call(this, options);
 }
+
+/**
+ * Render the primary resource bar (HP) at the top of character tokens
+ * instead of the bottom (and move the secondary bar to the bottom so they
+ * never overlap if both are enabled).
+ */
+export function overrideTokenBarPosition() {
+  const TokenClass = CONFIG.Token?.objectClass;
+  if (!TokenClass?.prototype?._drawBar) {
+    LOGGER.warn("Could not override Token._drawBar: class not found.");
+    return;
+  }
+
+  const originalDrawBar = TokenClass.prototype._drawBar;
+  TokenClass.prototype._drawBar = function _drawBar(number, bar, data) {
+    const result = originalDrawBar.call(this, number, bar, data);
+    if (this.actor?.type === "character" && bar) {
+      if (number === 0) {
+        bar.position.y = 0;
+      } else if (number === 1) {
+        const size = canvas.dimensions?.size ?? 100;
+        let h = Math.max(size / 12, 8);
+        if (this.document.height >= 2) h *= 1.6;
+        bar.position.y = this.h - h;
+      }
+    }
+    return result;
+  };
+}

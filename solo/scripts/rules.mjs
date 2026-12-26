@@ -1,14 +1,15 @@
 // Cyberpunk RED, Livre de Règles, p. 173 imprimée (p. 177 dans le PDF).
+// Portées courtes des armes à feu : −1 SD par tranche rapprochée, et −2 sur tous les SD.
 const ranges = [6, 12, 25, 50, 100, 200, 400, 800];
 const rows = {
-  pistol: { table: "DV Pistol", values: [13, 15, 20, 25, 30, 30] },
-  smg: { table: "DV SMG", values: [15, 13, 15, 20, 25, 25, 30] },
-  shotgun: { table: "DV Shotgun (Slug)", values: [13, 15, 20, 25, 30, 35] },
-  assaultRifle: { table: "DV Assault Rifle", values: [17, 16, 15, 13, 15, 20, 25, 30] },
-  sniperRifle: { table: "DV Sniper Rifle", values: [30, 25, 25, 20, 15, 16, 17, 20] },
-  bow: { table: "DV Bows & Crossbows", values: [15, 13, 15, 17, 20, 22] },
-  grenadeLauncher: { table: "DV Grenade Launcher", values: [16, 15, 15, 17, 20, 22, 25] },
-  rocketLauncher: { table: "DV Rocket Launcher", values: [17, 16, 15, 15, 20, 20, 25, 30] }
+  pistol: { table: "DV Pistol", values: [11, 13, 18, 23, 28, 28] },
+  smg: { table: "DV SMG", values: [10, 11, 13, 18, 23, 23, 28] },
+  shotgun: { table: "DV Shotgun (Slug)", values: [11, 13, 18, 23, 28, 33] },
+  assaultRifle: { table: "DV Assault Rifle", values: [8, 9, 10, 11, 13, 18, 23, 28] },
+  sniperRifle: { table: "DV Sniper Rifle", values: [9, 10, 11, 12, 13, 14, 15, 18] },
+  bow: { table: "DV Bows & Crossbows", values: [13, 11, 13, 15, 18, 20] },
+  grenadeLauncher: { table: "DV Grenade Launcher", values: [11, 12, 13, 15, 18, 20, 23] },
+  rocketLauncher: { table: "DV Rocket Launcher", values: [10, 11, 12, 13, 18, 18, 23, 28] }
 };
 const aliases = { medPistol: "pistol", heavyPistol: "pistol", vHeavyPistol: "pistol", heavySmg: "smg" };
 

@@ -2,7 +2,7 @@ import { balconyZone, resizeNavi, CREW, mapWidth, mapHeight, point, indexOf, uni
 import { applyKit, ID, HP, roster, weaponOf, meleeWeaponOf, isMeleeWeapon, alignWeaponTable, readSheet, reloadWeapon, buildAttack, applyDamage, stabilizeClient } from "./cpr.mjs";
 
 import { tracer, meleeSlash, grenadeFlight, grenadeExplosion, showAttackResult, wound, stain } from "./effects.mjs";
-import { inBlast, canShoot, shotLine, scout, coverBonus, hasCoverShield, isObstacle, COVER_PENALTY, enemyHealthStatus } from "./game.mjs";
+import { inBlast, inSmoke, canShoot, shotLine, scout, coverBonus, hasCoverShield, isObstacle, COVER_PENALTY, enemyHealthStatus } from "./game.mjs";
 import { firingPosition, shotsAvailable } from "./rules.mjs";
 
 export { ID };
@@ -120,6 +120,275 @@ function drawWalls(graphic, t, seen, visible, balcony = balconyZone(t)) {
         if (end.axes === 3) strip(GRID - 24, 24, end.lit ? 0xc3f7ff : 0x779ba8);
       }
     }
+  }
+}
+
+function makeBuildingFacadeTexture(width = 384, height = 512) {
+  const surface = document.createElement("canvas");
+  surface.width = width;
+  surface.height = height;
+  const ctx = surface.getContext("2d");
+
+  // Deterministic pseudo-random helper so the facade looks consistent across renders.
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  // Base dark brutalist concrete facade gradient (brighter at x=0 cliff edge, darker as it recedes).
+  const base = ctx.createLinearGradient(0, 0, width, 0);
+  base.addColorStop(0.0, "#24323d");
+  base.addColorStop(0.28, "#1b2630");
+  base.addColorStop(0.62, "#111920");
+  base.addColorStop(1.0, "#09131b");
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle concrete grain & weathering noise.
+  for (let i = 0; i < 2400; i++) {
+    const gx = rand() * width;
+    const gy = rand() * height;
+    const gw = 1 + rand() * 3;
+    const gh = 1 + rand() * 2;
+    const bright = rand() > 0.5;
+    ctx.fillStyle = bright
+      ? `rgba(170, 200, 215, ${(0.015 + rand() * 0.035).toFixed(3)})`
+      : `rgba(4, 9, 14, ${(0.06 + rand() * 0.12).toFixed(3)})`;
+    ctx.fillRect(gx, gy, gw, gh);
+  }
+
+  // Perspective-foreshortened floor-slab bands running vertically along the wall (x=0 is the cliff rim).
+  // Spacing tightens slightly as x increases to simulate vertical building perspective.
+  const slabs = [];
+  let cursor = 0;
+  let step = 62;
+  while (cursor < width - 16) {
+    slabs.push({ x: cursor, w: step });
+    cursor += step;
+    step = Math.max(24, step * 0.82);
+  }
+
+  // Draw recessed window bands and concrete panel ledges for each story.
+  for (const [si, slab] of slabs.entries()) {
+    const slabEdge = Math.max(5, Math.round(slab.w * 0.18));
+    const winX = slab.x + slabEdge;
+    const winW = Math.max(6, slab.w - slabEdge - 4);
+    const depthFade = 1 - slab.x / width;
+
+    // Projecting concrete floor-slab rib.
+    ctx.fillStyle = `rgba(54, 74, 88, ${(0.55 * depthFade).toFixed(3)})`;
+    ctx.fillRect(slab.x, 0, slabEdge, height);
+    // Warm/cool edge highlight facing the abyss light.
+    ctx.fillStyle = `rgba(165, 198, 214, ${(0.28 * depthFade).toFixed(3)})`;
+    ctx.fillRect(slab.x, 0, 2, height);
+    // Cast shadow beneath each slab overhang.
+    ctx.fillStyle = `rgba(3, 8, 12, ${(0.62 * depthFade).toFixed(3)})`;
+    ctx.fillRect(slab.x + slabEdge, 0, Math.max(2, Math.round(slabEdge * 0.65)), height);
+
+    // Recessed tinted glass window strip broken into individual bays.
+    const bayH = 32;
+    const mullionH = 4;
+    for (let y = 0; y < height; y += bayH) {
+      const r = rand();
+      // Skip occasional bays for solid concrete mechanical/service panels.
+      if (r < 0.22) {
+        ctx.fillStyle = `rgba(26, 38, 48, ${(0.75 * depthFade).toFixed(3)})`;
+        ctx.fillRect(winX, y + 2, winW, bayH - mullionH);
+        // Subtle horizontal ventilation louvers.
+        for (let ly = y + 6; ly < y + bayH - mullionH - 2; ly += 4) {
+          ctx.fillStyle = `rgba(5, 10, 15, ${(0.55 * depthFade).toFixed(3)})`;
+          ctx.fillRect(winX + 2, ly, Math.max(2, winW - 4), 1.5);
+        }
+        continue;
+      }
+
+      // Dark reflective glass pane.
+      ctx.fillStyle = `rgba(9, 17, 24, ${(0.88 * depthFade).toFixed(3)})`;
+      ctx.fillRect(winX, y + 2, winW, bayH - mullionH);
+
+      // Faint diagonal glass reflection catching the Night City glow.
+      ctx.fillStyle = `rgba(105, 165, 190, ${(0.07 * depthFade).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(winX, y + 2);
+      ctx.lineTo(winX + winW * 0.6, y + 2);
+      ctx.lineTo(winX + winW * 0.25, y + bayH - mullionH + 2);
+      ctx.lineTo(winX, y + bayH - mullionH + 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Occasional dim interior window lights (muted cyan / amber / pale slate).
+      if (r > 0.84) {
+        const isAmber = r > 0.93;
+        const glow = isAmber
+          ? `rgba(235, 158, 72, ${(0.18 + rand() * 0.22) * depthFade})`
+          : `rgba(76, 212, 232, ${(0.15 + rand() * 0.20) * depthFade})`;
+        ctx.fillStyle = glow;
+        ctx.fillRect(winX + 2, y + 4, Math.max(2, winW - 4), Math.max(4, bayH - mullionH - 4));
+        // Thin interior blind line for scale.
+        ctx.fillStyle = `rgba(6, 12, 18, ${(0.45 * depthFade).toFixed(3)})`;
+        ctx.fillRect(winX + 2, y + Math.round(bayH * 0.5), Math.max(2, winW - 4), 1.5);
+      }
+
+      // Subtle dark vertical mullions splitting taller window bays.
+      if (si < 2) {
+        ctx.fillStyle = `rgba(4, 9, 14, ${(0.6 * depthFade).toFixed(3)})`;
+        ctx.fillRect(winX, y + Math.round(bayH * 0.5), winW, 1);
+      }
+    }
+  }
+
+  // Heavy horizontal concrete pilasters dividing the facade into structural sections (tileable at y=0/height).
+  const pilasterStep = 128;
+  for (let y = 0; y < height; y += pilasterStep) {
+    ctx.fillStyle = "rgba(38, 52, 62, 0.72)";
+    ctx.fillRect(0, y, width, 12);
+    ctx.fillStyle = "rgba(155, 188, 204, 0.18)";
+    ctx.fillRect(0, y, width, 2);
+    ctx.fillStyle = "rgba(3, 8, 12, 0.65)";
+    ctx.fillRect(0, y + 12, width, 4);
+    // Subtle vertical conduit pipe along the pilaster.
+    ctx.fillStyle = "rgba(14, 22, 28, 0.85)";
+    ctx.fillRect(0, y + 4, width, 2);
+  }
+
+  // Subtle grime / rainwater streaks running along the wall into the abyss.
+  for (let i = 0; i < 36; i++) {
+    const sy = rand() * height;
+    const len = 40 + rand() * (width * 0.55);
+    const sh = 1 + rand() * 3.5;
+    const streak = ctx.createLinearGradient(0, sy, len, sy);
+    streak.addColorStop(0, "rgba(3, 7, 12, 0.28)");
+    streak.addColorStop(1, "rgba(3, 7, 12, 0)");
+    ctx.fillStyle = streak;
+    ctx.fillRect(0, sy, len, sh);
+  }
+
+  // Smooth nonlinear fade to black (#09131b) across the width to simulate vertical height & depth.
+  const fade = ctx.createLinearGradient(0, 0, width, 0);
+  fade.addColorStop(0.0, "rgba(9, 19, 27, 0.0)");
+  fade.addColorStop(0.22, "rgba(9, 19, 27, 0.18)");
+  fade.addColorStop(0.48, "rgba(9, 19, 27, 0.52)");
+  fade.addColorStop(0.76, "rgba(9, 19, 27, 0.86)");
+  fade.addColorStop(1.0, "rgba(9, 19, 27, 1.0)");
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, width, height);
+
+  return PIXI.Texture.from(surface);
+}
+
+class BalconyFacade {
+  constructor() {
+    this.texture = makeBuildingFacadeTexture(384, 512);
+    this.root = new PIXI.Container();
+    this.root.eventMode = "none";
+    this.mask = new PIXI.Graphics();
+    this.sprite = new PIXI.TilingSprite(this.texture, 384, 512);
+    this.sprite.eventMode = "none";
+    this.sprite.mask = this.mask;
+    this.edgeGfx = new PIXI.Graphics();
+    this.edgeGfx.eventMode = "none";
+    this.root.addChild(this.mask, this.sprite, this.edgeGfx);
+  }
+
+  update(t, balcony) {
+    if (!balcony || !t?.navi) {
+      this.root.visible = false;
+      return;
+    }
+    const width = mapWidth(t), height = mapHeight(t);
+    const leftSide = balcony.side === "left";
+    const dir = leftSide ? -1 : 1; // outward into the precipice
+    const facadeWidth = GRID * 3.5;
+    const edgeX = balcony.ledgeX * GRID;
+    const totalH = height * GRID;
+    const inwardStartX = leftSide ? balcony.ledgeX : Math.max(0, balcony.ledgeX - 4);
+    const inwardEndX = leftSide ? Math.min(width - 1, balcony.ledgeX + 3) : balcony.ledgeX - 1;
+
+    // Mask strictly to '#' wall cells flanking the balcony so playable floor tiles are never covered.
+    const mask = this.mask.clear();
+    const edgeGfx = this.edgeGfx.clear();
+    let hasWall = false;
+    const maskRuns = [];
+    for (let y = balcony.top; y <= balcony.bottom; y++) {
+      let runStart = null;
+      for (let x = inwardStartX; x <= inwardEndX; x++) {
+        const pos = indexOf(x, y, t);
+        const isWall = t.cells[pos] === "#";
+        if (isWall && runStart === null) runStart = x;
+        if ((!isWall || x === inwardEndX) && runStart !== null) {
+          const endX = isWall ? x : x - 1;
+          maskRuns.push([runStart * GRID, y * GRID, (endX - runStart + 1) * GRID, GRID]);
+          runStart = null;
+          hasWall = true;
+        }
+      }
+    }
+    if (!hasWall) {
+      this.root.visible = false;
+      return;
+    }
+    this.root.visible = true;
+    mask.beginFill(0xffffff);
+    for (const [rx, ry, rw, rh] of maskRuns) mask.drawRect(rx, ry, rw, rh);
+    mask.endFill();
+
+    // Position the tiling facade sprite anchored to the cliff edge (mirrored if balcony is on the right).
+    this.sprite.width = facadeWidth;
+    this.sprite.height = totalH;
+    this.sprite.tileScale.set(1, 1);
+    if (leftSide) {
+      this.sprite.scale.x = 1;
+      this.sprite.position.set(edgeX, 0);
+    } else {
+      this.sprite.scale.x = -1;
+      this.sprite.position.set(edgeX, 0);
+    }
+
+    // Continuous weathered concrete cornice/parapet rim & soft drop shadow along the flanking '#' wall.
+    const wallEdgeCol = leftSide ? balcony.ledgeX : balcony.ledgeX - 1;
+    const shadowSteps = 6;
+    const shadowWidth = GRID * 0.55;
+    const stepW = shadowWidth / shadowSteps;
+    for (let y = balcony.top; y <= balcony.bottom; y++) {
+      const pos = indexOf(wallEdgeCol, y, t);
+      if (t.cells[pos] !== "#") continue;
+      const py = y * GRID;
+      for (let i = 0; i < shadowSteps; i++) {
+        const sx = leftSide ? edgeX - (i + 1) * stepW : edgeX + i * stepW;
+        const alpha = 0.14 * (1 - i / shadowSteps);
+        edgeGfx.lineStyle(0).beginFill(0x02060a, alpha).drawRect(sx, py, stepW + 0.5, GRID).endFill();
+      }
+      // Thick brutalist parapet slab along the facade wall.
+      edgeGfx.lineStyle(0).beginFill(0x111a21).drawRect(edgeX - 7, py, 14, GRID).endFill();
+      edgeGfx.beginFill(0x55646d).drawRect(edgeX - 3, py, 6, GRID).endFill();
+      const lipX = leftSide ? edgeX + 2 : edgeX - 4;
+      edgeGfx.beginFill(0x9cb4c0, 0.55).drawRect(lipX, py, 2, GRID).endFill();
+      // Subtle structural buttress ticks every tile along the parapet.
+      edgeGfx.beginFill(0x28363f).drawRect(edgeX - 6, py + GRID * 0.5 - 3, 12, 6).endFill();
+    }
+
+    // Subtle red-orange bounce light glow near the top/bottom corners of the balcony bay.
+    const gun = t.navi;
+    const glowTop = Math.max(0, gun.y * GRID - GRID * 0.65);
+    const glowBottom = Math.min(totalH, (gun.y + gun.height) * GRID + GRID * 0.65);
+    const glowH = GRID * 0.9;
+    const glowW = GRID * 0.7;
+    for (const [gy, sign] of [[glowTop, -1], [glowBottom, 1]]) {
+      const steps = 6;
+      for (let i = 0; i < steps; i++) {
+        const a = 0.12 * (1 - i / steps);
+        const h = glowH / steps;
+        const y0 = sign < 0 ? gy - (i + 1) * h : gy + i * h;
+        const x0 = leftSide ? edgeX : edgeX - glowW;
+        edgeGfx.beginFill(0xff3818, a).drawRect(x0, y0, glowW, h + 0.5).endFill();
+      }
+    }
+  }
+
+  destroy() {
+    if (!this.root.destroyed) this.root.destroy({ children: true });
+    if (!this.texture.destroyed) this.texture.destroy(true);
   }
 }
 
@@ -875,6 +1144,10 @@ function tokenNameMode(unit, tactical) {
   return unit.enemy || isGenericVictim(unit, tactical) ? CONST.TOKEN_DISPLAY_MODES.NONE : CONST.TOKEN_DISPLAY_MODES.ALWAYS;
 }
 
+function tokenSort(isVictim) {
+  return isVictim ? 0 : 10;
+}
+
 function anchors(t, unit, rotation) {
   const slot = formation(t, unit);
   const radians = -rotation * Math.PI / 180;
@@ -930,14 +1203,20 @@ export class NativeScene {
     if (current?.getFlag(ID, "operation") === run.operation && current.getFlag(ID, "actorSheets") &&
         members.every(unit => current.tokens.some(token => token.getFlag(ID, "unit") === unit.id && token.actor))) {
       if (current.getFlag(ID, "terrainVersion") !== ART_VERSION) await this.upgradeTerrain(current, tactical, contract);
-      const labels = [];
+      const tokenUpdates = [];
       for (const token of current.tokens) {
         const unit = members.find(member => member.id === token.getFlag(ID, "unit"));
         if (!unit) continue;
         const displayName = tokenNameMode(unit, tactical);
-        if (token.displayName !== displayName) labels.push({ _id: token.id, displayName });
+        const update = {};
+        if (token.displayName !== displayName) update.displayName = displayName;
+        if (unit !== tactical.navi) {
+          const sort = tokenSort(clients.includes(unit));
+          if (token.sort !== sort) update.sort = sort;
+        }
+        if (Object.keys(update).length) tokenUpdates.push({ _id: token.id, ...update });
       }
-      if (labels.length) await current.updateEmbeddedDocuments("Token", labels);
+      if (tokenUpdates.length) await current.updateEmbeddedDocuments("Token", tokenUpdates);
       return current;
     }
     const actors = await roster(tactical, contract);
@@ -961,6 +1240,7 @@ export class NativeScene {
         rotation: unit.rotation ?? 0, lockRotation: false,
         texture: { src: tokenSrc, scaleX: SCALE, scaleY: SCALE }, bar1: { attribute: "derivedStats.hp" },
         disposition: unit.enemy ? -1 : client ? 0 : 1,
+        sort: tokenSort(client),
         flags: { [ID]: { unit: unit.id } },
         displayBars: CONST.TOKEN_DISPLAY_MODES.NONE,
         displayName: tokenNameMode(unit, tactical),
@@ -1451,11 +1731,12 @@ export class NativeScene {
     this.flightFrame = requestAnimationFrame(tick);
   }
 
-  mark(t, party, movement, targets, visible = visibleCells(t), obstacles = [], recommendationCells = movement) {
+  mark(t, party, movement, targets, visible = visibleCells(t), obstacles = [], recommendationCells = movement, grenadeCells = []) {
     this.visible = visible;
     this.recommendedCell = undefined;
     this.positionTip?.remove();
     if (!this.scene || canvas.scene?.id !== this.scene.id || !canvas.ready) return;
+    const fog = this.clearLayer("fogGraphics");
     const terrain = this.clearLayer("graphics");
     const graphic = this.clearLayer("actionGraphics");
     const seen = new Set([...t.seen, ...visible]);
@@ -1475,7 +1756,23 @@ export class NativeScene {
       const end = Math.min(pos + width - x, t.cells.length);
       const start = pos++;
       while (pos < end && opacity(pos) === alpha) pos++;
-      if (alpha) terrain.beginFill(0x09131b, alpha).drawRect(x * GRID, y * GRID, (pos - start) * GRID, GRID).endFill();
+      if (alpha) fog.beginFill(0x09131b, alpha).drawRect(x * GRID, y * GRID, (pos - start) * GRID, GRID).endFill();
+    }
+    if (balconySeen) {
+      if (!this.facadeFx || this.facadeFx.root.destroyed) this.facadeFx = new BalconyFacade();
+      if (this.facadeFx.root.parent !== canvas.interface) {
+        const fogIndex = canvas.interface.children.indexOf(fog);
+        canvas.interface.addChildAt(this.facadeFx.root, Math.max(0, fogIndex + 1));
+      }
+      this.facadeFx.update(t, balcony);
+    } else if (this.facadeFx && !this.facadeFx.root.destroyed) {
+      this.facadeFx.root.visible = false;
+    }
+    if (canvas.interface.children.indexOf(terrain) < canvas.interface.children.indexOf(this.facadeFx?.root ?? fog)) {
+      canvas.interface.addChild(terrain);
+    }
+    if (canvas.interface.children.indexOf(graphic) < canvas.interface.children.indexOf(terrain)) {
+      canvas.interface.addChild(graphic);
     }
     for (const pos of t.stains ?? []) if (visible.has(pos)) stain(terrain, center(pos,t));
     drawWalls(terrain, t, seen, visible, balcony);
@@ -1485,6 +1782,12 @@ export class NativeScene {
       target.beginFill(color, alpha).drawRect(x * GRID + inset, y * GRID + inset, GRID - inset * 2, GRID - inset * 2).endFill();
     };
     drawMovement(graphic, t, movement);
+    for (const pos of grenadeCells) fill(pos, 0xffb347, 0.22, 3);
+    if (t.smokes?.length) {
+      for (const pos of t.cells.keys()) {
+        if (t.cells[pos] !== "#" && inSmoke(t, pos)) fill(pos, 0x8ea3ad, 0.42, 1, terrain);
+      }
+    }
     for (const pos of obstacles) fill(pos, 0xffd344, 0.4, 3);
     if (t.grenade) {
       const grenadeLayer = this.clearLayer("grenadeGraphics");
@@ -1624,7 +1927,11 @@ export class NativeScene {
       this.flightFx.destroy();
       this.flightFx = null;
     }
-    for (const key of ["graphics", "actionGraphics", "grenadeGraphics", "grenadeRingGraphics", "naviGraphics"]) {
+    if (this.facadeFx) {
+      this.facadeFx.destroy();
+      this.facadeFx = null;
+    }
+    for (const key of ["fogGraphics", "graphics", "actionGraphics", "grenadeGraphics", "grenadeRingGraphics", "naviGraphics"]) {
       if (this[key] && !this[key].destroyed) this[key].destroy();
       this[key] = null;
     }

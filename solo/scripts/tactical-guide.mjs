@@ -1,6 +1,6 @@
 import {
-  canShoot, coverBonus, distance, inBlast, isMedic, nearbyVictims,
-  nearNavi, neighbors, obstacleAction, point, reachable, traceRoute, visibleCells, wallCorners
+  canExtractHere, canShoot, coverBonus, distance, inBlast, isMedic, MORALE_DV, nearbyVictims,
+  nearNavi, neighbors, obstacleAction, point, reachable, retreatReason, traceRoute, visibleCells, wallCorners
 } from "./game.mjs";
 
 function obstacleGuide(t, unit, obs) {
@@ -31,8 +31,8 @@ function fallbackGuide(app, t, tour, has) {
     const canStillMove = (t.grenade || (t.carrier && t.carrier === app.member.id)) &&
       (app.mode !== "move" || app.tacticalSelection().movement.length > 0);
     if (!canStillMove) return ["[data-end]", "Action déjà utilisée", t.order
-      ? "Clique sur « Fin du tour ». Cet agent pourra agir à son prochain tour."
-      : "Si tes autres agents ont fini, clique sur « Fin du tour d’équipe » pour récupérer ton action."];
+      ? "Clique sur « Fin du tour » ou appuie sur Espace. Cet agent pourra agir à son prochain tour."
+      : "Si tes autres agents ont fini, clique sur « Fin du tour d’équipe » ou appuie sur Espace pour récupérer ton action."];
   }
   if (has("[data-identify]:enabled")) return ["[data-identify]:enabled", "Vérifier l’identité", "Identifie la victime voisine pour savoir si elle est ton client."];
   if (has("[data-stabilize]")) return ["[data-stabilize]", "Soigner le client", "Stabilise le client avant le transport."];
@@ -48,15 +48,74 @@ function fallbackGuide(app, t, tour, has) {
   return [".lr-canvas-click", "Avancer sur le terrain", t.grenade ? "Fais un clic droit sur une case bleue hors de la zone rouge avant l’explosion." : t.carrier ? "Ramène le porteur au contact de la Navi avec un clic droit sur une case bleue." : "Fais un clic droit sur une case bleue pour avancer vers une victime. Approche un soignant à une case pour l’identifier."];
 }
 
+export const CAMERA_STEPS = [
+  {
+    flag: "cameraPan",
+    title: "Caméra · Déplacer la vue",
+    instruction: "Utilise les touches Z, Q, S, D pour faire défiler la carte, ou approche la souris des bords de l’écran.",
+    actionLabel: "Suivant"
+  },
+  {
+    flag: "cameraZoom",
+    title: "Caméra · Zoomer et dézoomer",
+    instruction: "Fais tourner la molette de la souris sur la carte pour zoomer ou dézoomer librement.",
+    actionLabel: "Suivant"
+  },
+  {
+    flag: "cameraRecenter",
+    title: "Caméra · Recentrer la vue",
+    instruction: "Appuie sur la touche Début (Home) pour ramener aussitôt la caméra sur l’agent sélectionné.",
+    actionLabel: "C’est compris"
+  }
+];
+
+export const INITIATIVE_STEPS = [
+  {
+    flag: "initContact",
+    selector: ".lr-contact",
+    title: "Initiative · 1/4 · Entrée en combat",
+    instruction: "Dès qu’un ennemi est en ligne de vue ou qu’une grenade est en jeu, la mission quitte l’exploration (« Contact ! »). Le tour d’équipe laisse alors place à un ordre de jeu individuel.",
+    actionLabel: "Suivant"
+  },
+  {
+    flag: "initRoll",
+    selector: ".lr-contact",
+    title: "Initiative · 2/4 · Calcul du score",
+    instruction: "Chaque combattant vivant et non en fuite (alliés et ennemis) lance son initiative : RÉF + bonus d’initiative (équipement, cyberware, accélérateur neural) + 1d10. Les ex æquo relancent un d10 pour se départager.",
+    actionLabel: "Suivant"
+  },
+  {
+    flag: "initOrder",
+    selector: ".lr-unit-list",
+    title: "Initiative · 3/4 · Ordre de jeu individuel",
+    instruction: "Les tours s’enchaînent du score le plus élevé au plus bas. Le jeu sélectionne automatiquement l’agent actif : tu ne peux plus changer librement d’unité. Les ennemis jouent automatiquement à leur rang, et une grenade explose au tour de son lanceur (même neutralisé).",
+    actionLabel: "Suivant"
+  },
+  {
+    flag: "initRound",
+    selector: "[data-end]",
+    title: "Initiative · 4/4 · Rounds et fin du combat",
+    instruction: "Clique sur « Fin du tour » ou appuie sur Espace pour passer au combattant suivant. Une fois toute la liste jouée, un nouveau round commence (déplacements et actions renouvelés, délai du client avancé). Sans contact ni grenade en cours, tu repasses en exploration.",
+    actionLabel: "C’est compris"
+  }
+];
+
+const COVER_BUTTON = '.lr-cover:not(.lr-lean):not([data-collapsed="true"]) > button:first-child:enabled';
+
 export function guideTurn(app, has) {
   if (!app.nativeView) {
     return [".lr-page .lr-primary", "Rejoindre le terrain", "Clique sur « Ouvrir la scène » pour déployer l’équipe et afficher la zone d’intervention."];
   }
   const t = app.encounter ?? {};
   const tour = app.tour ?? {};
+  if (typeof tour.cameraStep === "number" && tour.cameraStep < CAMERA_STEPS.length) {
+    const step = CAMERA_STEPS[tour.cameraStep];
+    return [".lr-canvas-click", step.title, step.instruction, step.flag];
+  }
   if (t.round != null && tour.round !== t.round) {
     tour.round = t.round;
     tour.moved = new Set();
+    tour.unavailable = new Set();
   }
   if (t.pendingTriage) {
     if (t.pendingTriage.victim === "client" && has("[data-stabilize]:enabled")) {
@@ -65,7 +124,18 @@ export function guideTurn(app, has) {
     return [".lr-actions button:enabled", "Décider des soins", "Vérifie l’assurance, les frais en €$ et l’effet sur l’humanité, puis choisis l’intervention à effectuer avec ton action."];
   }
   if (has("[data-extract]")) {
-    return ["[data-extract]", "Évacuer", "L’évacuation est prête ! Clique sur ce bouton pour embarquer dans la Navi et passer aux soins en vol."];
+    if (Array.isArray(t.team) && Array.isArray(t.enemies) && canExtractHere(t)) {
+      return [
+        "[data-extract]",
+        "Extraction sur place",
+        "Client vivant, stabilisé et porté, et plus aucun ennemi actif (tous neutralisés ou enfuis) : l’extraction peut se faire immédiatement sans revenir à la Navi. Clique sur « Extraction » pour passer aux soins en vol."
+      ];
+    }
+    return [
+      "[data-extract]",
+      "Embarquer le client",
+      "Le porteur est au contact de la Navi avec le client en vie : l’embarquement est possible même s’il reste des ennemis actifs ou si le client n’est pas stabilisé. Clique sur « Embarquer le client » pour passer aux soins en vol. (Pour extraire sur place sans revenir à la Navi, il faut stabiliser le client et neutraliser ou faire fuir tous les ennemis.)"
+    ];
   }
   if (!Array.isArray(t.team) || !Array.isArray(t.cells)) {
     return fallbackGuide(app, t, tour, has);
@@ -78,7 +148,12 @@ export function guideTurn(app, has) {
   const escape = t.integrity <= 0 || (!t.found && Boolean(t.victims?.length) && alive.length > 0 && !alive.some(isMedic));
 
   if (escape && has("[data-retreat]:enabled")) {
-    return ["[data-retreat]:enabled", "Extraction d’urgence", "La mission est compromise. Clique sur « Extraction d’urgence » pour lire les conséquences et replier les survivants."];
+    const reason = retreatReason(t) ?? "Aucun médecin vivant pour identifier ou stabiliser le client.";
+    return [
+      "[data-retreat]:enabled",
+      "Extraction d’urgence",
+      reason + " Un survivant est au contact de la Navi : clique sur « Extraction d’urgence » pour évacuer l’équipe (échec de la mission sans prime). Tant qu’aucune de ces conditions n’est remplie, le repli à la Navi est un abandon sans prime."
+    ];
   }
 
   const unitMoveCells = u => {
@@ -142,7 +217,9 @@ export function guideTurn(app, has) {
         return {
           pos,
           title: "Rejoindre la Navi",
-          detail: u.id === t.carrier ? "Chaque case coûte 2 points de déplacement au porteur." : "Rapproche un survivant de la Navi pour l’extraction.",
+          detail: u.id === t.carrier
+            ? "Chaque case coûte 2 points de déplacement au porteur. Ramène-le contre la Navi pour embarquer (ou neutralise/fais fuir tous les ennemis avec le client stabilisé pour une extraction sur place)."
+            : (t.integrity <= 0 ? "Client décédé : " : "Sans médecin vivant : ") + "un survivant doit rejoindre une case adjacente à la Navi pour l’extraction d’urgence (échec sans prime).",
           urgent: true
         };
       }
@@ -206,14 +283,27 @@ export function guideTurn(app, has) {
   };
 
   if (!t.order) {
-    const canIdentify = u => nearbyVictims(t, u).some(v => !v.identified);
+    const partyLength = app.party?.length ?? (app.member ? 1 : 0);
+    const activeControl = (u, key, selector) => {
+      const id = key + ":" + u.id;
+      if (tour.unavailable?.has(id)) return false;
+      if (u === app.member && partyLength === 1 && !has(selector)) {
+        (tour.unavailable ??= new Set()).add(id);
+        return false;
+      }
+      return true;
+    };
+    const canIdentify = u => Boolean(u.action) && nearbyVictims(t, u).some(v => !v.identified) && activeControl(u, "identify", "[data-identify]:enabled");
     const canStabilize = u => t.integrity > 0 && t.found && !t.medicineUsed
       && (!clientVictim || (clientVictim.identified && clientVictim.stabilized === null))
-      && isMedic(u) && Boolean(u.action) && distance(u.pos, carrier?.pos ?? t.client, t) <= 1;
+      && isMedic(u) && Boolean(u.action) && distance(u.pos, carrier?.pos ?? t.client, t) <= 1
+      && activeControl(u, "stabilize", "[data-stabilize]:enabled");
     const canLift = u => t.integrity > 0 && t.found && !carrier
       && (!clientVictim || clientVictim.stabilized !== null)
-      && Boolean(u.action) && distance(u.pos, t.client, t) <= 1;
-    const canReload = u => !tour.reloaded && !escape && Boolean(u.action) && u.ammo < u.maxAmmo && u.reserve > 0;
+      && Boolean(u.action) && distance(u.pos, t.client, t) <= 1
+      && activeControl(u, "lift", "[data-lift]:enabled");
+    const canReload = u => !tour.reloaded && !escape && Boolean(u.action) && u.ammo < u.maxAmmo && u.reserve > 0
+      && activeControl(u, "reload", "[data-reload]:enabled");
 
     const unit = alive.find(u => t.grenade && inBlast(t, t.grenade.pos, u.pos) && explorationPlan(u)?.urgent)
       ?? (escape ? alive.find(u => explorationPlan(u)) : null)
@@ -230,11 +320,10 @@ export function guideTurn(app, has) {
       return [
         "[data-end]",
         "Fin du tour d’équipe",
-        "Toute l’équipe a terminé ses actions pour ce tour. Clique sur « Fin du tour d’équipe » pour récupérer tes déplacements et actions (surveille le délai du client)."
+        "Toute l’équipe a terminé ses actions pour ce tour. Clique sur « Fin du tour d’équipe » ou appuie sur Espace pour récupérer tes déplacements et actions (surveille le délai du client)."
       ];
     }
 
-    const partyLength = app.party?.length ?? (app.member ? 1 : 0);
     if (unit !== app.member || tour.unit !== unit.id || partyLength !== 1) {
       const index = t.team.indexOf(unit) + 1;
       const reason = canIdentify(unit) ? "Ce médecin est à côté d’une victime à identifier."
@@ -247,7 +336,7 @@ export function guideTurn(app, has) {
       return [
         '[data-unit="' + unit.id + '"]:enabled',
         "Sélectionner " + unit.name,
-        "Clique sur « " + index + " " + unit.name + " » dans la liste des agents. " + reason
+        "Clique sur « " + index + " " + unit.name + " » dans la liste des agents ou appuie sur " + index + ". " + reason
       ];
     }
 
@@ -258,10 +347,10 @@ export function guideTurn(app, has) {
       return ["[data-stabilize]:enabled", "Stabiliser le client", "Clique sur « Stabiliser avec " + unit.name + " » pour lancer le jet médical (1 action)."];
     }
     if (canLift(unit) && has("[data-lift]:enabled")) {
-      return ["[data-lift]:enabled", "Transporter le client", "Clique sur « Prendre le client » (1 action). Le transport coûtera 2 points de déplacement par case."];
+      return ["[data-lift]:enabled", "Transporter le client", "Clique sur « Prendre le client » (1 action). Le transport coûtera 2 points de déplacement par case. Pour extraire, ramène le porteur contre la Navi — ou évacue sur place si le client est stabilisé et qu’il ne reste aucun ennemi actif."];
     }
     if (canReload(unit) && has("[data-reload]:enabled")) {
-      return ["[data-reload]:enabled", "Recharger [R]", "Clique sur « Recharger [R] » pour remplir ton chargeur depuis ta réserve (utilise l’action, mais conserve ton déplacement).", "reloaded"];
+      return ["[data-reload]:enabled", "Recharger [R]", "Clique sur « Recharger [R] » ou appuie sur R pour remplir ton chargeur depuis ta réserve (utilise l’action, mais conserve ton déplacement).", "reloaded"];
     }
     if (!escape && canLeanAt(unit)) {
       return [".lr-cover [data-lean]:enabled", "Se pencher au coin du mur", "Action gratuite : clique sur « Se pencher » au-dessus de " + unit.name + " pour voir et tirer depuis la case voisine sans quitter ta position (tu peux aussi être visé de ce côté). Utilise « Se redresser » pour revenir.", "leaned"];
@@ -269,7 +358,7 @@ export function guideTurn(app, has) {
     const obs = findObstacleStep(unit);
     if (obs) {
       if (app.mode !== "move" || !tour.command) {
-        return ["[data-mode=move]", obs.push ? "Préparer la poussée [M]" : "Préparer le franchissement [M]", "Clique sur « Déplacer [M] » pour mettre en surbrillance jaune l’obstacle que " + unit.name + " peut " + (obs.push ? "pousser (profils Rook / Fuse)." : "franchir (profils Echo / Kite).")];
+        return ["[data-mode=move]", obs.push ? "Préparer la poussée [M]" : "Préparer le franchissement [M]", "Clique sur « Déplacer [M] » ou appuie sur M pour mettre en surbrillance jaune l’obstacle que " + unit.name + " peut " + (obs.push ? "pousser (profils Rook / Fuse)." : "franchir (profils Echo / Kite).")];
       }
       return obstacleGuide(t, unit, obs);
     }
@@ -279,23 +368,32 @@ export function guideTurn(app, has) {
       return [
         "[data-end]",
         "Fin du tour d’équipe",
-        "Toute l’équipe a terminé ses actions pour ce tour. Clique sur « Fin du tour d’équipe » pour renouveler les actions et déplacements."
+        "Toute l’équipe a terminé ses actions pour ce tour. Clique sur « Fin du tour d’équipe » ou appuie sur Espace pour renouveler les actions et déplacements."
       ];
     }
     if (app.mode !== "move" || !tour.command) {
       return [
         "[data-mode=move]",
         "Déplacer " + unit.name + " [M]",
-        "Clique sur « Déplacer [M] ». Le compteur indique tes cases restantes et les cases bleues montrent où tu peux aller."
+        "Clique sur « Déplacer [M] » ou appuie sur M. Le compteur indique tes cases restantes et les cases bleues montrent où tu peux aller."
       ];
     }
     return boardStep(t, plan.pos, plan.title + " · " + unit.name, "Fais un clic droit", plan.detail);
   }
 
   // Combat mode
+  if (typeof tour.initStep === "number" && tour.initStep < INITIATIVE_STEPS.length) {
+    const step = INITIATIVE_STEPS[tour.initStep];
+    const selector = has(step.selector)
+      ? step.selector
+      : has("[data-end]")
+        ? "[data-end]"
+        : ".lr-canvas-click";
+    return [selector, step.title, step.instruction, step.flag];
+  }
   const unit = app.member;
   if (!unit) {
-    return ["[data-end]", "Fin du tour", "Clique sur « Fin du tour » pour laisser l’initiative avancer."];
+    return ["[data-end]", "Fin du tour", "Clique sur « Fin du tour » ou appuie sur Espace pour laisser l’initiative avancer."];
   }
 
   const danger = Boolean(t.grenade && inBlast(t, t.grenade.pos, unit.pos));
@@ -304,7 +402,7 @@ export function guideTurn(app, has) {
     const safe = moveCells.find(pos => !inBlast(t, t.grenade.pos, pos));
     if (safe != null) {
       if (app.mode !== "move" || !tour.command) {
-        return ["[data-mode=move]", "Urgence grenade !", "Une grenade va exploser dans la zone rouge ! Clique sur « Déplacer [M] » pour afficher les cases hors de portée."];
+        return ["[data-mode=move]", "Urgence grenade !", "Une grenade va exploser dans la zone rouge ! Clique sur « Déplacer [M] » ou appuie sur M pour afficher les cases hors de portée."];
       }
       return boardStep(t, safe, "Quitter la zone rouge", "Fais un clic droit", "Sors de la zone d’explosion avant le tour du lanceur.");
     }
@@ -321,16 +419,16 @@ export function guideTurn(app, has) {
       return ["[data-stabilize]:enabled", "Stabiliser le client", "Clique sur « Stabiliser avec " + unit.name + " » pour sauver le client."];
     }
     if (has("[data-lift]:enabled")) {
-      return ["[data-lift]:enabled", "Prendre le client", "Clique sur « Prendre le client » pour commencer l’évacuation."];
+      return ["[data-lift]:enabled", "Prendre le client", "Clique sur « Prendre le client » pour commencer l’évacuation (2 points de déplacement par case). Rejoins la Navi pour embarquer, ou neutralise/fais fuir tous les ennemis avec le client stabilisé pour extraire sur place."];
     }
   }
 
   if (!danger && !unit.ammo && has("[data-reload]:enabled")) {
-    return ["[data-reload]:enabled", "Chargeur vide · Recharger", "Plus de munitions dans le chargeur ! Clique sur « Recharger [R] » (1 action) pour préparer le prochain tour.", "reloaded"];
+    return ["[data-reload]:enabled", "Chargeur vide · Recharger", "Plus de munitions dans le chargeur ! Clique sur « Recharger [R] » ou appuie sur R (1 action) pour préparer le prochain tour.", "reloaded"];
   }
 
-  if (!danger && !tour.covered && !unit.inCover && !coverCollapsed && has(".lr-cover > button:first-child:enabled")) {
-    return [".lr-cover > button:first-child:enabled", "Se mettre à couvert", "Gratuit : clique sur « Se mettre à couvert » au-dessus de " + unit.name + " pour gagner +4 en défense face à cet obstacle (−2 précision au tir). Bouger annule le couvert.", "covered"];
+  if (!danger && !tour.covered && !unit.inCover && !coverCollapsed && has(COVER_BUTTON)) {
+    return [COVER_BUTTON, "Se mettre à couvert", "Gratuit : clique sur « Se mettre à couvert » au-dessus de " + unit.name + " pour gagner +4 en défense face à cet obstacle (−2 précision au tir). Bouger annule le couvert.", "covered"];
   }
 
   if (!danger && !shotTargets.length && canLeanAt(unit)) {
@@ -341,7 +439,7 @@ export function guideTurn(app, has) {
     const obs = findObstacleStep(unit);
     if (obs) {
       if (app.mode !== "move" || !tour.command) {
-        return ["[data-mode=move]", obs.push ? "Préparer la poussée [M]" : "Préparer le franchissement [M]", "Clique sur « Déplacer [M] » pour afficher l’obstacle en jaune : " + unit.name + " peut le " + (obs.push ? "pousser (profils Rook / Fuse)." : "franchir (profils Echo / Kite).")];
+        return ["[data-mode=move]", obs.push ? "Préparer la poussée [M]" : "Préparer le franchissement [M]", "Clique sur « Déplacer [M] » ou appuie sur M pour afficher l’obstacle en jaune : " + unit.name + " peut le " + (obs.push ? "pousser (profils Rook / Fuse)." : "franchir (profils Echo / Kite).")];
       }
       return obstacleGuide(t, unit, obs);
     }
@@ -357,7 +455,7 @@ export function guideTurn(app, has) {
       const recHasTarget = t.enemies.some(e => e.hp > 0 && afterVis.has(e.pos) && clear(movedUnit, e));
       if (recHasTarget && (!shotTargets.length || (!tour.positioned && !unit.inCover))) {
         if (!tour.command) {
-          return ["[data-mode=move]", "Préparer le placement", "Clique sur « Déplacer [M] » pour voir la position de tir conseillée."];
+          return ["[data-mode=move]", "Préparer le placement", "Clique sur « Déplacer [M] » ou appuie sur M pour voir la position de tir conseillée."];
         }
         return boardStep(t, rec, "Position de tir conseillée", "Fais un clic droit", "Les coins jaunes indiquent le meilleur compromis entre portée de ton arme et protection contre la riposte.");
       }
@@ -371,25 +469,30 @@ export function guideTurn(app, has) {
         return ["[data-mode=aim]:enabled", "Découvrir le tir à la tête", "Clique sur « Tir à la tête » pour inspecter ce mode : il vise la tête (−8 au jet, dégâts doublés après armure) et consomme toute l’action. Ne tire pas encore."];
       }
       if (app.mode !== "shot") {
-        return ["[data-mode=shot]:enabled", "Activer le tir standard [T]", "Clique sur « Tir [T] ». Une cible rose est à découvert ; une cible orange est protégée par un obstacle (+4 défense)."];
+        return ["[data-mode=shot]:enabled", "Activer le tir standard [T]", "Clique sur « Tir [T] » ou appuie sur T. Chaque tir lance un jet de dés pour toucher, puis un jet de dés pour les dégâts. Une cible rose est à découvert ; une cible orange est protégée par un obstacle (+4 défense). Un ennemi à 50 % de ses PV ou moins qui subit des dégâts fait un jet de moral (1d10 + Volonté > SD " + MORALE_DV + ") : s’il échoue, il panique et fuit vers le bord de la carte."];
       }
       const covered = coverBonus(t, unit, target) > 0;
+      const moraleHint = target.fleeing
+        ? " Cet ennemi panique et fuit vers le bord de la carte."
+        : target.maxHp > 0 && target.hp <= Math.floor(target.maxHp / 2)
+          ? " À 50 % de ses PV ou moins, de nouveaux dégâts déclenchent un jet de moral (1d10 + Volonté > SD " + MORALE_DV + ") : en cas d’échec, il fuit."
+          : "";
       return boardStep(
         t,
         target.pos,
         unit.action ? "Tirer sur " + target.name : "Second tir · Cadence 2",
         "Fais un clic droit sur " + target.name,
-        !unit.action
-          ? "Ton arme a une cadence de 2 : profite de ton second tir gratuit avant la fin du tour."
+        (!unit.action
+          ? "Ton arme a une cadence de 2 : profite de ton second tir gratuit avant la fin du tour (jet de dés pour toucher, puis pour les dégâts)."
           : covered
-            ? "Cible orange : son couvert ajoute +4 à sa défense."
-            : "Cible rose : ligne de tir dégagée."
+            ? "Cible orange : son couvert ajoute +4 à sa défense (jet de dés pour toucher, puis pour les dégâts)."
+            : "Cible rose : ligne de tir dégagée (jet de dés pour toucher, puis pour les dégâts).") + moraleHint
       );
     }
   }
 
   if (!unit.action && !shotEnabled && unit.id !== t.carrier && !escape) {
-    return ["[data-end]", "Fin du tour de " + unit.name, "Action utilisée. Clique sur « Fin du tour » pour passer au combattant suivant selon l’initiative."];
+    return ["[data-end]", "Fin du tour de " + unit.name, "Action utilisée. Clique sur « Fin du tour » ou appuie sur Espace pour passer au combattant suivant selon l’initiative."];
   }
 
   if (moveCells.length > 0) {
@@ -397,9 +500,17 @@ export function guideTurn(app, has) {
       const navPos = routeStep(unit, moveCells, cell => nearNavi(t, cell));
       if (navPos != null) {
         if (app.mode !== "move" || !tour.command) {
-          return ["[data-mode=move]", "Replier " + unit.name, "Clique sur « Déplacer [M] » pour afficher le chemin vers la Navi."];
+          return ["[data-mode=move]", "Replier " + unit.name, "Clique sur « Déplacer [M] » ou appuie sur M pour afficher le chemin vers la Navi."];
         }
-        return boardStep(t, navPos, "Rejoindre la Navi", "Fais un clic droit", unit.id === t.carrier ? "Ramène le client au contact de la Navi." : "Rejoins la Navi.");
+        return boardStep(
+          t,
+          navPos,
+          "Rejoindre la Navi",
+          "Fais un clic droit",
+          unit.id === t.carrier
+            ? "Ramène le porteur au contact de la Navi pour embarquer (ou neutralise/fais fuir tous les ennemis avec le client stabilisé pour extraire sur place)."
+            : (t.integrity <= 0 ? "Client décédé : " : "Sans médecin vivant : ") + "rejoins une case adjacente à la Navi pour l’extraction d’urgence (échec sans prime)."
+        );
       }
     }
 
@@ -420,7 +531,7 @@ export function guideTurn(app, has) {
       }
       if (combatPos != null) {
         if (app.mode !== "move" || !tour.command) {
-          return ["[data-mode=move]", "Chercher un angle de tir", "Aucune cible visible depuis cette case. Clique sur « Déplacer [M] » pour contourner l’obstacle."];
+          return ["[data-mode=move]", "Chercher un angle de tir", "Aucune cible visible depuis cette case. Clique sur « Déplacer [M] » ou appuie sur M pour contourner l’obstacle."];
         }
         return boardStep(t, combatPos, "Prendre une ligne de tir", "Pour avancer " + unit.name + ", fais un clic droit", "Rapproche-toi d’un angle de vue sur l’hostile.");
       }
@@ -428,13 +539,13 @@ export function guideTurn(app, has) {
   }
 
   if (unit.action) {
-    if (!unit.inCover && !coverCollapsed && has(".lr-cover > button:first-child:enabled")) {
-      return [".lr-cover > button:first-child:enabled", "Se mettre à couvert", "Aucune cible à portée ce tour : clique sur « Se mettre à couvert » (gratuit) au-dessus de ton agent pour gagner +4 en défense jusqu’à ton prochain déplacement.", "covered"];
+    if (!unit.inCover && !coverCollapsed && has(COVER_BUTTON)) {
+      return [COVER_BUTTON, "Se mettre à couvert", "Aucune cible à portée ce tour : clique sur « Se mettre à couvert » (gratuit) au-dessus de ton agent pour gagner +4 en défense jusqu’à ton prochain déplacement.", "covered"];
     }
     if (has("[data-reload]:enabled") && (!tour.reloaded || unit.ammo <= Math.floor(unit.maxAmmo / 2))) {
-      return ["[data-reload]:enabled", "Recharger à couvert [R]", "Aucune cible en vue : profite de ton action disponible pour cliquer sur « Recharger [R] ».", "reloaded"];
+      return ["[data-reload]:enabled", "Recharger à couvert [R]", "Aucune cible en vue : profite de ton action disponible pour cliquer sur « Recharger [R] » ou appuyer sur R.", "reloaded"];
     }
   }
 
-  return ["[data-end]", "Fin du tour de " + unit.name, "Plus d’action utile pour ce tour. Clique sur « Fin du tour » pour faire avancer l’initiative."];
+  return ["[data-end]", "Fin du tour de " + unit.name, "Plus d’action utile pour ce tour. Clique sur « Fin du tour » ou appuie sur Espace pour faire avancer l’initiative."];
 }

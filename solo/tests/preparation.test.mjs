@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONTRACTS, treatAlly } from "../scripts/game.mjs";
+import { CONTRACTS, treatAlly, visibleCells, canShoot, inBlast, inSmoke, advanceMissionRound } from "../scripts/game.mjs";
 import { insertTeam, prepare } from "../scripts/preparation.mjs";
 import { NativeScene } from "../scripts/native.mjs";
 
@@ -81,4 +81,46 @@ test("Un kit reste réservé au médecin équipé et ne sert qu’une fois",()=>
   assert.equal(treatAlly(run,suture,"rook"),rook);
   suture.action=true;
   assert.equal(treatAlly(run,suture,"rook"),undefined);
+});
+
+test("Les grenades et la vision thermique sont équipées avec leurs contreparties",()=>{
+  const [rook,suture,echo] = equip({rook:"frag",suture:"smoke",echo:"thermal"}).team;
+  assert.deepEqual(rook.grenade,{type:"frag",count:1});
+  assert.equal(rook.kit.bonus.move,-1);
+  assert.deepEqual(suture.grenade,{type:"smoke",count:1});
+  assert.equal(suture.kit.bonus.move,-1);
+  assert.equal(echo.thermal,true);
+  assert.equal(echo.vision,8);
+
+  const [emp] = equip({rook:"emp"}).team;
+  assert.deepEqual(emp.grenade,{type:"emp",count:1});
+  assert.equal(emp.vision,6);
+});
+
+test("La vision thermique voit à travers les murs et la fumée, et la fumée se dissipe",()=>{
+  const agent = {id:"echo",pos:0,hp:10,vision:4,thermal:false};
+  const enemy = {id:"e",pos:4,hp:10,enemy:true};
+  const t = {width:5,height:1,cells:[".",".","#",".","."],team:[agent],enemies:[enemy],round:1,roundLimit:10,integrity:100,seen:[],log:[]};
+  assert.equal(visibleCells(t).has(4),false);
+  agent.thermal = true;
+  assert.equal(visibleCells(t).has(4),true);
+  // Wall still blocks shooting even with thermal vision.
+  assert.equal(canShoot(t,agent,enemy),false);
+
+  // Replace wall with smoke cloud.
+  t.cells[2] = ".";
+  t.smokes = [{pos:2,radius:1,rounds:2}];
+  assert.equal(inSmoke(t,2),true);
+  assert.equal(inBlast(t,0,2),true);
+  assert.equal(canShoot(t,agent,enemy),true);
+  agent.thermal = false;
+  assert.equal(visibleCells(t).has(4),false);
+  assert.equal(canShoot(t,agent,enemy),false);
+
+  advanceMissionRound(t);
+  assert.equal(t.smokes[0].rounds,1);
+  advanceMissionRound(t);
+  assert.equal(t.smokes,undefined);
+  assert.equal(visibleCells(t).has(4),true);
+  assert.equal(canShoot(t,agent,enemy),true);
 });

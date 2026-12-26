@@ -189,3 +189,21 @@ test("readSheet calcule minAmmo et buildAttack évite le crash si createRoll ret
   const pistolActor = { ...enemyActor, itemTypes: { weapon: [pistol], skill: [] } };
   assert.equal(await buildAttack({ actor: pistolActor }, victim, 10, false, true, false), null);
 });
+
+test("Les ennemis ont une armure réduite et une défense abaissée de 2 points", async () => {
+  for (const gang of GANGS) {
+    for (const enemy of gang.enemies) {
+      assert.ok(enemy.sp <= 7, enemy.id + " devrait avoir au plus 7 PA");
+    }
+  }
+  const item = {
+    system: { isRanged: true, equipped: "equipped", weaponType: "heavyPistol", magazine: { value: 8 } },
+    getFlag: () => true, update() {},
+    createRoll: () => ({ roll() {}, resultTotal: 8 })
+  };
+  const source = { actor: { system: { externalData: {} }, itemTypes: { weapon: [item] } } };
+  const target = { actor: { getStat: () => 6, itemTypes: { skill: [] } } };
+  const vsAlly = await buildAttack(source, target, 4, false, false, false);
+  const vsEnemy = await buildAttack(source, target, 4, false, false, true);
+  assert.equal(vsEnemy.defense, vsAlly.defense - 2);
+});

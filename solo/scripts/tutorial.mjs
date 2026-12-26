@@ -1,6 +1,6 @@
 import { button, element as el } from "./editor.mjs";
 import { instruments } from "./medical-station.mjs";
-import { guideTurn } from "./tactical-guide.mjs";
+import { CAMERA_STEPS, guideTurn, INITIATIVE_STEPS } from "./tactical-guide.mjs";
 
 export const radioTest = {
   speaker: "Dispatch",
@@ -24,11 +24,11 @@ export function careTutorialContract(contract) {
 export function nextStep(app, phase, has) {
   const tour = app.tour;
   if (phase === "novel") {
-    if (has(".lr-lexicon[open]")) return [".lr-lexicon button", "Retrouve le dialogue", "Lis la définition, puis ferme le lexique pour revenir à la scène."];
-    if (!tour.read && has(".lr-term")) return [".lr-term", "Comprendre la réplique", "Lis la phrase, puis clique sur un mot souligné pour voir ce qu’il signifie.", "read"];
-    if (!tour.read && has(".lr-dialogue")) return [".lr-dialogue", "Lire la scène", "Lis la réplique sous le nom du personnage. Clique sur le texte pour passer aux réponses.", "read"];
-    if (has(".lr-menu .lr-primary")) return [".lr-menu .lr-primary", "À toi de répondre", "Réponds au Dispatch pour terminer le test. Dans l’histoire, tes réponses peuvent déclencher une mission."];
-    return [".lr-menu button", "Fin de la scène", "Utilise le bouton pour quitter cette scène."];
+    if (has(".lr-lexicon[open]")) return [".lr-lexicon button", "Étape 2/3 · Fermer le lexique", "Lis la définition, puis clique sur « Fermer » pour revenir au dialogue."];
+    if (!tour.read && has(".lr-term")) return [".lr-term", "Étape 1/3 · Mot cliquable", "Clique sur le mot surbrillé pour ouvrir sa définition dans le lexique.", "read"];
+    if (!tour.read && has(".lr-dialogue")) return [".lr-dialogue", "Étape 1/2 · Lire la scène", "Lis la réplique sous le nom du personnage, puis clique sur le texte pour passer aux réponses.", "read"];
+    if (has(".lr-menu .lr-primary")) return [".lr-menu .lr-primary", "Étape 3/3 · Répondre", "Clique sur la réponse encadrée pour terminer le test. Dans l’histoire, tes réponses peuvent déclencher une mission."];
+    return [".lr-menu button", "Fin de la scène", "Clique sur le bouton encadré pour quitter cette scène."];
   }
   if (phase === "dispatch") {
     if (app.shop) {
@@ -42,7 +42,7 @@ export function nextStep(app, phase, has) {
       return ["[data-crew]:enabled.lr-selected", "Choisir ton équipe au Dispatch", "Même pour la mission du didacticiel, tu peux choisir tes trois agents avant d’accepter la mission. Pour remplacer un agent, clique sur sa fiche, puis sur un agent disponible. Prévois Suture ou Patch pour identifier le client."];
     return [".lr-contract button:enabled", "Confirmer le départ", "Vérifie la prime, les hostiles et le délai en tours. Quand ton équipe est prête, clique sur « Accepter la mission »."];
   }
-  if (phase === "flight") return [".lr-prep-console", "Avant le feu vert", "Clique sur chaque agent pour choisir son équipement secondaire. Les pénalités sont en orange. À zéro, les trois choix sont validés."];
+  if (phase === "flight") return [".lr-prep-console", "Avant le feu vert", "Chrono suspendu. Clique sur chaque agent pour choisir son équipement secondaire. Les pénalités sont en orange. Clique sur « Débarquer maintenant » quand tu es prêt."];
   if (phase === "care") {
     const pulse = app.carePulse;
     if (!pulse) return [".lr-console .lr-primary", "Surveiller le client", "Vérifie l’intégrité vitale puis active le moniteur pour détecter la prochaine urgence."];
@@ -52,7 +52,7 @@ export function nextStep(app, phase, has) {
     const key = (app.careTrial?.contract ?? app.contract).triage[client.care.step];
     const i = instruments.findIndex(device => device.key === key);
     const device = instruments[i];
-    return [".lr-device:nth-of-type(" + (i + 1) + ")", device.cue, "Chrono suspendu. Active " + device.name + " avec le bouton ou la touche " + (i + 1) + (pulse.settings.automatic ? "." : ", puis vise la zone verte avec Espace.")];
+    return [".lr-device:nth-of-type(" + (i + 1) + ")", device.cue, "Chrono suspendu. Active " + device.name + " avec le bouton ou la touche " + (i + 1) + (pulse.settings.automatic ? "." : ", puis vise la zone verte au clic ou avec Espace.")];
   }
   if (phase === "report") return [".lr-medicine .lr-primary", "Retour au récit", "Vérifie le résultat et la prime reçue, puis reprends le récit pour découvrir les conséquences de ta sortie."];
   if (phase !== "tactical") return;
@@ -69,16 +69,28 @@ export function showTutorial(app) {
   const [selector, title, instruction, flag, cell] = step;
   const targets = [...root.querySelectorAll(selector)];
   if (!targets.length) return;
-  const stop = () => {
-    if (phase === "novel") return finishRadioTest(app);
-    app.tour = null;
-    app.clearTutorial();
-  };
   const tip = el("aside", {className:"lr-coach", role:"status"},
-    button("Quitter le tuto", stop), el("strong", {}, title), el("p", {}, instruction));
+    el("strong", {}, title), el("p", {}, instruction));
+  if (phase === "novel") {
+    tip.append(el("span", {className:"lr-coach-cta"}, "Clique sur l’élément encadré"));
+  }
+  const cameraStep = CAMERA_STEPS.find(item => item.flag === flag);
+  const initiativeStep = INITIATIVE_STEPS.find(item => item.flag === flag);
   if (selector === "[data-crew]:enabled.lr-selected") {
     tip.append(button("Équipe prête", () => {
       tour.crewReady = true;
+      showTutorial(app);
+    }));
+  } else if (cameraStep) {
+    tip.append(button(cameraStep.actionLabel, () => {
+      tour[flag] = true;
+      tour.cameraStep = (tour.cameraStep ?? 0) + 1;
+      showTutorial(app);
+    }));
+  } else if (initiativeStep) {
+    tip.append(button(initiativeStep.actionLabel, () => {
+      tour[flag] = true;
+      tour.initStep = (tour.initStep ?? 0) + 1;
       showTutorial(app);
     }));
   }
@@ -86,7 +98,6 @@ export function showTutorial(app) {
   const modal = root.querySelector(".lr-lexicon[open]");
   const context = {
     ".lr-term": ".lr-dialogue",
-    ".lr-menu .lr-primary": ".lr-dialogue",
     ".lr-contract button:enabled": ".lr-contract",
     ".lr-medicine .lr-primary": ".lr-medicine article",
     ".lr-arm-title button": ".lr-arm-detail"
@@ -109,7 +120,30 @@ export function showTutorial(app) {
   const refresh = () => setTimeout(() => {
     if (tip.isConnected && app.tour === tour) showTutorial(app);
   }, 0);
-  if (flag) for (const target of targets) target.addEventListener("click", () => {
+  if (cameraStep) {
+    const advance = () => {
+      if (tour[flag]) return;
+      tour[flag] = true;
+      tour.cameraStep = (tour.cameraStep ?? 0) + 1;
+      refresh();
+    };
+    if (flag === "cameraPan") {
+      window.addEventListener("keydown", event => {
+        if (!event.ctrlKey && !event.altKey && !event.metaKey &&
+            ["z", "q", "s", "d"].includes(event.key.toLowerCase())) advance();
+      }, options);
+    } else if (flag === "cameraZoom") {
+      for (const target of targets) target.addEventListener("wheel", event => {
+        if (event.deltaY) advance();
+      }, options);
+    } else if (flag === "cameraRecenter") {
+      window.addEventListener("keydown", event => {
+        if (event.key === "Home") advance();
+      }, options);
+    }
+  } else if (initiativeStep) {
+    // Advance only via the tutorial step button so highlighted controls are not skipped.
+  } else if (flag) for (const target of targets) target.addEventListener("click", () => {
     tour[flag] = true;
     refresh();
   }, options);
@@ -118,6 +152,11 @@ export function showTutorial(app) {
   if (phase === "care" && pulse?.mode === "alert") {
     pulse.guided = (app.careTrial?.contract ?? app.contract).triage[(app.careTrial ?? app.run).care.step];
     pulse.holdStart = performance.now();
+  }
+  let prepHold = null;
+  if (phase === "flight" && app.run?.flight?.deadline != null) {
+    prepHold = app.prepHold ?? Date.now();
+    app.prepHold = prepHold;
   }
   const board = selector === ".lr-canvas-click";
   const useCell = board && cell != null && typeof app.native?.cellAnchor === "function" && Boolean(app.encounter);
@@ -175,6 +214,11 @@ export function showTutorial(app) {
     if (pulse?.guided) {
       pulse.started += performance.now() - pulse.holdStart;
       delete pulse.guided;
+    }
+    if (prepHold != null && app.prepHold === prepHold) {
+      const flight = app.run?.flight;
+      if (flight?.deadline != null) flight.deadline += Date.now() - prepHold;
+      app.prepHold = null;
     }
     for (const target of targets) target.classList.remove("lr-guided");
     mask.remove();

@@ -24,7 +24,7 @@ export default class CPRCharacterActor extends CPRActor {
         actorLink: true,
         disposition: 1,
         "sight.enabled": true,
-        "bar1.Attribute": "derivedStats.hp",
+        bar1: { attribute: "derivedStats.hp" },
       };
     }
     return super.create(createData, options);

@@ -27,11 +27,13 @@ export function crewEquipment(id) {
   return {maxHp:10+5*Math.ceil((stats[8]+stats[5])/2),ref:stats[1],tech:stats[3],move:stats[7],body:stats[8],sp,implant,gun:weapons[weapon],weapon:weapons[weapon].name};
 }
 const threats = [
-  { stats: [3,5,5,3,4,3,3,5,3,3], weapon: "pistol", sp: 4, skills: { Handgun: 3, Evasion: 2 } },
-  { stats: [4,6,5,3,4,4,3,5,4,3], weapon: "heavy", sp: 4, skills: { Handgun: 4, Evasion: 3 } },
-  { stats: [4,6,6,4,5,4,3,6,5,3], weapon: "smg", sp: 7, skills: { Handgun: 4, Evasion: 4 } },
-  { stats: [5,7,6,4,5,5,4,6,5,4], weapon: "rifle", sp: 7, skills: { "Shoulder Arms": 4, Evasion: 4 } }
+  { stats: [3,5,5,3,4,3,3,5,3,3], weapon: "pistol", sp: 2, skills: { Handgun: 3, Evasion: 2 } },
+  { stats: [4,6,5,3,4,4,3,5,4,3], weapon: "heavy", sp: 2, skills: { Handgun: 4, Evasion: 3 } },
+  { stats: [4,6,6,4,5,4,3,6,5,3], weapon: "smg", sp: 4, skills: { Handgun: 4, Evasion: 4 } },
+  { stats: [5,7,6,4,5,5,4,6,5,4], weapon: "rifle", sp: 4, skills: { "Shoulder Arms": 4, Evasion: 4 } }
 ];
+const ENEMY_DEFENSE_REDUCTION = 2;
+const armorName = sp => sp >= 11 ? "Light Armorjack" : sp >= 7 ? "Kevlar" : sp >= 4 ? "Leather" : "Vêtements renforcés";
 const civilian = { stats: [5,4,4,5,4,4,4,4,4,5], skills: {} };
 const systemUtils = () => import(foundry.utils.getRoute("systems/" + game.system.id + "/modules/utils/cpr-systemUtils.js")).then(module => module.default);
 const skillAliases = { "Shoulder Arms": ["Épaules", "Armes d’épaule", "Armes d'épaule"], Handgun: ["Armes de poing","Pistolet"] };
@@ -124,7 +126,7 @@ function actorItems(profile, coreSkills, roleDocs, cyberDocs) {
     });
   }
   items.push({
-    name: profile.sp === 11 ? "Light Armorjack" : profile.sp === 7 ? "Kevlar" : "Leather",
+    name: armorName(profile.sp),
     type: "armor", system: { equipped: "equipped", bodyLocation: { sp: profile.sp } }
   });
   return items;
@@ -205,6 +207,12 @@ export async function roster(tactical, contract) {
       if (Object.keys(updates).length) await weapon.update(updates);
     } else {
       await alignWeaponTable(weapon);
+    }
+    if (/^(?:enemy|hostile)-/.test(entry.key) && Number.isFinite(entry.profile?.sp)) {
+      const armor = actor.itemTypes.armor.find(item => item.system.equipped === "equipped" && item.system.bodyLocation);
+      if (armor && armor.system.bodyLocation.sp !== entry.profile.sp) {
+        await armor.update({ name: armorName(entry.profile.sp), "system.bodyLocation.sp": entry.profile.sp });
+      }
     }
     if (/^systems\/trauma-team\/solo\/assets\/(?:rook|suture|echo|hostile|client)\.png$/.test(actor.img)) {
       await actor.update({ img: asset(entry.portrait), "prototypeToken.texture.src": asset(entry.portrait) });
@@ -322,6 +330,7 @@ export async function buildAttack(source, victim, meters, aimed, silent = false,
     if (roll) { await rollCPR(roll, silent || targetEnemy); defense = Math.max(dv, roll.resultTotal); }
   }
   if (!melee) defense += cover;
+  if (targetEnemy) defense = Math.max(1, defense - ENEMY_DEFENSE_REDUCTION);
   const attack = item.createRoll(aimed ? "aimed" : "attack", actor);
   if (!attack) return null;
   await rollCPR(attack, silent);

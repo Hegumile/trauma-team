@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildMission, CONTRACTS, CREW, flood, units, identifyVictim, resolveVictim, scout } from "../scripts/game.mjs";
+import { buildMission, CONTRACTS, CREW, flood, units, nearbyVictims, identifyVictim, resolveVictim, scout } from "../scripts/game.mjs";
 
 test("Victim pools are reachable, distinct and concealed even in sight", () => {
   const counts = new Set();
@@ -179,4 +179,16 @@ test("Drop client and hand off client between agents", async () => {
   assert.equal(t.carrier, null);
   assert.equal(t.client, second.pos);
   assert.equal(client.pos, second.pos);
+});
+
+test("Nearby unidentified victims remain visible when medic action is consumed, but cannot be identified", () => {
+  const t = buildMission(CONTRACTS[0], 42, 0, [CREW[0], CREW[1], CREW[3]]);
+  const medic = t.team[1];
+  const victim = t.victims.find(v => v.id !== "client");
+  medic.pos = victim.pos;
+  medic.action = false;
+  assert.ok(nearbyVictims(t, medic).some(v => v.id === victim.id && !v.identified));
+  identifyVictim(t, medic, victim.id);
+  assert.equal(victim.identified, false);
+  assert.equal(t.pendingTriage, undefined);
 });
