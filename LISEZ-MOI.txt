@@ -1,0 +1,13 @@
+﻿TRAUMA TEAM - LIGNE ROUGE
+
+Lancer le jeu : double-clic sur TraumaTeam.exe
+Garde les dossiers fournis à côté de TraumaTeam.exe.
+
+Si Windows affiche « Windows a protégé votre ordinateur » :
+clique sur « Informations complémentaires », puis « Exécuter quand même ».
+Le jeu n'est pas signé, c'est pour cela que Windows prévient.
+
+Mettre à jour : télécharge la nouvelle version et remplace l'ancien dossier.
+Ta partie est conservée : elle est dans %LOCALAPPDATA%\TraumaTeam-Joueur
+
+Dernière version : https://github.com/Hegumile/trauma-team/releases/latest
