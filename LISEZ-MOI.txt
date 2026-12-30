@@ -7,7 +7,8 @@ Si Windows affiche « Windows a protégé votre ordinateur » :
 clique sur « Informations complémentaires », puis « Exécuter quand même ».
 Le jeu n'est pas signé, c'est pour cela que Windows prévient.
 
-Mettre à jour : télécharge la nouvelle version et remplace l'ancien dossier.
+Mettre à jour : le jeu te prévient sur l'écran d'accueil et s'en charge si tu acceptes.
+A la main : télécharge la nouvelle version et remplace l'ancien dossier.
 Ta partie est conservée : elle est dans %LOCALAPPDATA%\TraumaTeam-Joueur
 
 Dernière version : https://github.com/Hegumile/trauma-team/releases/latest

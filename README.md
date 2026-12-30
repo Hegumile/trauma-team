@@ -18,7 +18,7 @@ Il faut Windows 64 bits. Foundry VTT n’est plus nécessaire.
 > [!NOTE]
 > Le jeu n’est pas signé : Windows peut afficher « Windows a protégé votre ordinateur ». Clique sur **Informations complémentaires**, puis sur **Exécuter quand même**.
 
-**Mettre à jour** : télécharge la nouvelle version et remplace l’ancien dossier. Ta partie est conservée à part, dans `%LOCALAPPDATA%\TraumaTeam-Joueur`.
+**Mettre à jour** : le jeu vérifie au lancement s’il existe une nouvelle version et propose de l’installer depuis l’écran d’accueil. Tu peux aussi télécharger le zip et remplacer l’ancien dossier. Ta partie est conservée à part, dans `%LOCALAPPDATA%\TraumaTeam-Joueur`.
 
 ## En images
 
